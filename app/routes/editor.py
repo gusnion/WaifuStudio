@@ -335,7 +335,8 @@ async def api_editor_generate(request: Request, payload: dict = Body(...)) -> An
     if height is None:
         height = EDITOR_DEFAULT_SIZE
     input_dir = cfg.comfy_input_dir
-    ref_images = [_write_input_png(input_dir, raw) for raw in raw_refs]
+    eng = getattr(request.app.state, "engine", None)
+    ref_images = [_write_input_png(input_dir, raw, engine=eng) for raw in raw_refs]
     params = {
         "task": "editor",
         "mode": mode,

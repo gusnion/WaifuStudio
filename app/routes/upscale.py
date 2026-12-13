@@ -309,7 +309,8 @@ async def api_upscale(request: Request, payload: dict = Body(...)) -> Any:
             passes=passes,
             model_file=resolved_model,
         )
-        media_name = _write_input_png(cfg.comfy_root / "input", raw_bytes)
+        eng = getattr(request.app.state, "engine", None)
+        media_name = _write_input_png(cfg.comfy_root / "input", raw_bytes, engine=eng)
         params = {
             "task": "upscale",
             "source_gen": None,
@@ -467,9 +468,13 @@ async def api_upscale(request: Request, payload: dict = Body(...)) -> Any:
             rife_multiplier=multiplier or 2,
         )
     input_dir = cfg.comfy_input_dir
-    input_dir.mkdir(parents=True, exist_ok=True)
-    media_name = f"{uuid.uuid4().hex}{source.suffix.lower()}"
-    (input_dir / media_name).write_bytes(source.read_bytes())
+    eng = getattr(request.app.state, "engine", None)
+    media_name = _write_input_png(
+        input_dir,
+        source.read_bytes(),
+        filename=f"{uuid.uuid4().hex}{source.suffix.lower()}",
+        engine=eng,
+    )
     if source_kind == "fps":
         params = {
             "task": "rife",

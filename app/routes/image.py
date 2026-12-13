@@ -141,11 +141,23 @@ def _decode_image_b64(value: Any, label: str) -> bytes:
     return raw
 
 
-def _write_input_png(input_dir: Any, raw: bytes, filename: str | None = None) -> str:
-    """Escribe la imagen en comfy_root/input con nombre uuid (o filename) y devuelve el nombre."""
-    input_dir.mkdir(parents=True, exist_ok=True)
+def _write_input_png(
+    input_dir: Any,
+    raw: bytes,
+    filename: str | None = None,
+    *,
+    engine: Any = None,
+) -> str:
+    """Escribe la imagen en comfy_root/input y, en modo remoto, la sube vía POST /upload/image."""
     name = filename if filename is not None else f"{uuid.uuid4().hex}.png"
-    (input_dir / name).write_bytes(raw)
+    try:
+        input_dir.mkdir(parents=True, exist_ok=True)
+        (input_dir / name).write_bytes(raw)
+    except OSError:
+        if not (engine is not None and getattr(engine, "is_remote", False)):
+            raise
+    if engine is not None and getattr(engine, "is_remote", False):
+        return engine.upload_input(raw, name)
     return name
 
 
@@ -428,9 +440,8 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
         if width is not None and height is not None:
             raw = _fit_reference(raw, width, height)
         input_dir = cfg.comfy_input_dir
-        input_dir.mkdir(parents=True, exist_ok=True)
-        ref_image = f"{uuid.uuid4().hex}.png"
-        (input_dir / ref_image).write_bytes(raw)
+        eng = getattr(request.app.state, "engine", None)
+        ref_image = _write_input_png(input_dir, raw, engine=eng)
     if ref_image is not None and strength is None:
         strength = DEFAULT_STRENGTH
     raw_batch = payload.get("batch_size", 1)

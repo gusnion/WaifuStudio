@@ -324,25 +324,26 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
     except (TypeError, ValueError) as exc:
         raise EngineError("seed invalido") from exc
     input_dir = cfg.comfy_input_dir
+    eng = getattr(request.app.state, "engine", None)
     ref_image_names: list[str] = []
     if ref_images_b64:
         ref_batch_id = uuid.uuid4().hex
         for i, raw_b64 in enumerate(ref_images_b64):
             ref_bytes = _decode_image_b64(raw_b64, f"ref_{i}")
             ref_name = _write_input_png(
-                input_dir, ref_bytes, filename=f"ref_{ref_batch_id}_{i}.png"
+                input_dir, ref_bytes, filename=f"ref_{ref_batch_id}_{i}.png", engine=eng
             )
             ref_image_names.append(ref_name)
     ref_video_name = None
     if ref_video_b64:
         ref_vid_bytes = _decode_image_b64(ref_video_b64, "ref_video")
         ref_vid_id = uuid.uuid4().hex
-        ref_video_name = f"ref_vid_{ref_vid_id}.mp4"
-        input_dir.mkdir(parents=True, exist_ok=True)
-        (input_dir / ref_video_name).write_bytes(ref_vid_bytes)
-    image_name = _write_input_png(input_dir, first_raw) if first_raw is not None else None
+        ref_video_name = _write_input_png(
+            input_dir, ref_vid_bytes, filename=f"ref_vid_{ref_vid_id}.mp4", engine=eng
+        )
+    image_name = _write_input_png(input_dir, first_raw, engine=eng) if first_raw is not None else None
     last_image_name = (
-        _write_input_png(input_dir, last_raw) if last_raw is not None else None
+        _write_input_png(input_dir, last_raw, engine=eng) if last_raw is not None else None
     )
     if mode in ("ref2va", "v2v"):
         if not image_name and ref_image_names:

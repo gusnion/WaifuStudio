@@ -771,6 +771,28 @@ async def api_prompt_profiles() -> dict:
     return {"profiles": profiles}
 
 
+@router.get("/api/models/remote")
+async def api_models_remote(request: Request) -> dict:
+    """Devuelve la instantanea de modelos reportada por ComfyUI (/object_info)."""
+    eng = getattr(request.app.state, "engine", None)
+    if eng is None:
+        return {"ok": False, "is_remote": False, "models": {}, "error": "engine no inicializado"}
+    try:
+        snapshot = eng.remote_models_snapshot()
+    except Exception as exc:
+        return {
+            "ok": False,
+            "is_remote": bool(getattr(eng, "is_remote", False)),
+            "models": {},
+            "error": str(exc),
+        }
+    return {
+        "ok": True,
+        "is_remote": bool(getattr(eng, "is_remote", False)),
+        "models": snapshot,
+    }
+
+
 @router.get("/api/models")
 async def api_models(request: Request, scan: bool = False) -> list[dict]:
     reg = request.app.state.registry
