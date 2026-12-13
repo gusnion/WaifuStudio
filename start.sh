@@ -18,6 +18,6 @@ if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 0
 fi
 cd "$ROOT"
-nohup "$PY" -m uvicorn app.server:app --host "$HOST" --port "$PORT" > "$ROOT/data/logs/app.log" 2>&1 &
+WAIFU_APP_HOST="$HOST" WAIFU_APP_PORT="$PORT" nohup "$PY" -m app.server > "$ROOT/data/logs/app.log" 2>&1 &
 echo $! > "$PID_FILE"
 echo "WaifuStudio iniciado (PID $(cat "$PID_FILE")) -> http://$HOST:$PORT"
