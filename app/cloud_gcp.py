@@ -1,0 +1,352 @@
+"""Gestion de GPU en la nube (Google Cloud Compute Engine + remoto generico)."""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any, Callable
+
+RunFn = Callable[[list[str]], subprocess.CompletedProcess]
+PopenFn = Callable[[list[str]], Any]
+
+_SAFE_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$")
+_VALID_MODES = ("local", "gcp", "remote")
+_VALID_PROVISIONING = ("SPOT", "STANDARD")
+
+# Tarifas orientativas USD/hora para NVIDIA L4 24 GB en GCP (us-central1)
+_HOURLY_RATES_USD = {
+    ("g2-standard-4", "SPOT"): 0.24,
+    ("g2-standard-4", "STANDARD"): 0.71,
+    ("g2-standard-8", "SPOT"): 0.30,
+    ("g2-standard-8", "STANDARD"): 0.85,
+    ("g2-standard-12", "SPOT"): 0.36,
+    ("g2-standard-12", "STANDARD"): 1.05,
+}
+
+
+@dataclass
+class CloudConfig:
+    mode: str = "local"
+    remote_url: str = ""
+    remote_auth: str = ""
+    project_id: str = "waifu-517605"
+    zone: str = "us-central1-a"
+    instance_name: str = "waifu-gpu-l4"
+    machine_type: str = "g2-standard-12"
+    provisioning_model: str = "SPOT"
+    disk_gb: int = 250
+    local_port: int = 8288
+    remote_port: int = 8188
+    idle_shutdown_min: int = 20
+
+    def to_public_dict(self) -> dict[str, Any]:
+        data = asdict(self)
+        data["has_remote_auth"] = bool(self.remote_auth)
+        data["remote_auth"] = ""
+        return data
+
+
+def _default_run(cmd: list[str]) -> subprocess.CompletedProcess:
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+
+
+def _default_popen(cmd: list[str]) -> subprocess.Popen:
+    return subprocess.Popen(
+        cmd,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL,
+    )
+
+
+class CloudManager:
+    """Controla configuracion cloud, ciclo de vida de VM GCP y tunel SSH."""
+
+    def __init__(
+        self,
+        data_dir: Path,
+        *,
+        run_fn: RunFn | None = None,
+        popen_fn: PopenFn | None = None,
+    ) -> None:
+        self.data_dir = Path(data_dir)
+        self.config_path = self.data_dir / "cloud_config.json"
+        self._run = run_fn if run_fn is not None else _default_run
+        self._popen = popen_fn if popen_fn is not None else _default_popen
+        self._tunnel_proc: Any = None
+        self.session_started_at: float | None = None
+        self.config = self.load()
+
+    def load(self) -> CloudConfig:
+        if not self.config_path.is_file():
+            return CloudConfig()
+        try:
+            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return CloudConfig()
+        if not isinstance(raw, dict):
+            return CloudConfig()
+        defaults = asdict(CloudConfig())
+        merged = {k: raw.get(k, v) for k, v in defaults.items()}
+        if merged["mode"] not in _VALID_MODES:
+            merged["mode"] = "local"
+        if str(merged["provisioning_model"]).upper() not in _VALID_PROVISIONING:
+            merged["provisioning_model"] = "SPOT"
+        else:
+            merged["provisioning_model"] = str(merged["provisioning_model"]).upper()
+        return CloudConfig(**merged)
+
+    def save(self, updates: dict[str, Any] | None = None) -> CloudConfig:
+        cur = asdict(self.config)
+        if updates:
+            for key, val in updates.items():
+                if key not in cur or val is None:
+                    continue
+                if key == "mode":
+                    val = str(val).strip().lower()
+                    if val not in _VALID_MODES:
+                        raise ValueError(f"mode invalido: {val!r}")
+                elif key == "provisioning_model":
+                    val = str(val).strip().upper()
+                    if val not in _VALID_PROVISIONING:
+                        raise ValueError(f"provisioning_model invalido: {val!r}")
+                elif key in ("project_id", "zone", "instance_name", "machine_type"):
+                    val = str(val).strip()
+                    if not _SAFE_ID.match(val):
+                        raise ValueError(f"{key} invalido: {val!r}")
+                elif key in ("disk_gb", "local_port", "remote_port", "idle_shutdown_min"):
+                    val = int(val)
+                    if val <= 0:
+                        raise ValueError(f"{key} debe ser > 0")
+                elif key in ("remote_url", "remote_auth"):
+                    val = str(val).strip()
+                cur[key] = val
+        self.config = CloudConfig(**cur)
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.config_path.write_text(
+            json.dumps(asdict(self.config), indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        return self.config
+
+    @staticmethod
+    def gcloud_path() -> str | None:
+        found = shutil.which("gcloud")
+        if found:
+            return found
+        home_bin = Path.home() / ".local" / "bin" / "gcloud"
+        if home_bin.is_file():
+            return str(home_bin)
+        return None
+
+    def tunnel_alive(self) -> bool:
+        if self._tunnel_proc is None:
+            return False
+        poll = getattr(self._tunnel_proc, "poll", None)
+        return poll() is None if callable(poll) else True
+
+    def close_tunnel(self) -> None:
+        if self._tunnel_proc is None:
+            return
+        try:
+            self._tunnel_proc.terminate()
+        except Exception:
+            pass
+        self._tunnel_proc = None
+
+    def vm_status(self) -> dict[str, Any]:
+        gcloud = self.gcloud_path()
+        if not gcloud:
+            return {
+                "vm_state": "NO_GCLOUD",
+                "gcloud_installed": False,
+                "detail": "gcloud CLI no encontrado en PATH",
+            }
+        cfg = self.config
+        cmd = [
+            gcloud,
+            "compute",
+            "instances",
+            "describe",
+            cfg.instance_name,
+            f"--zone={cfg.zone}",
+            f"--project={cfg.project_id}",
+            "--format=json",
+        ]
+        try:
+            proc = self._run(cmd)
+        except Exception as exc:
+            return {"vm_state": "ERROR", "gcloud_installed": True, "detail": str(exc)}
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()
+            if "NOT_FOUND" in err or "was not found" in err:
+                return {"vm_state": "NOT_FOUND", "gcloud_installed": True, "detail": err[:240]}
+            return {"vm_state": "ERROR", "gcloud_installed": True, "detail": err[:240]}
+        try:
+            data = json.loads(proc.stdout or "{}")
+        except ValueError:
+            return {"vm_state": "ERROR", "gcloud_installed": True, "detail": "JSON invalido"}
+        state = str(data.get("status") or "UNKNOWN").upper()
+        mtype = str(data.get("machineType") or "").rsplit("/", 1)[-1]
+        return {
+            "vm_state": state,
+            "gcloud_installed": True,
+            "machine_type": mtype or cfg.machine_type,
+            "zone": cfg.zone,
+            "instance_name": cfg.instance_name,
+        }
+
+    def start_vm_and_tunnel(self, engine: Any) -> dict[str, Any]:
+        gcloud = self.gcloud_path()
+        if not gcloud:
+            raise RuntimeError("gcloud CLI no encontrado; instala Google Cloud SDK primero")
+        cfg = self.config
+        start_cmd = [
+            gcloud,
+            "compute",
+            "instances",
+            "start",
+            cfg.instance_name,
+            f"--zone={cfg.zone}",
+            f"--project={cfg.project_id}",
+            "--quiet",
+        ]
+        proc = self._run(start_cmd)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "error al iniciar VM").strip()
+            raise RuntimeError(f"No se pudo encender VM {cfg.instance_name}: {detail[:300]}")
+        self.close_tunnel()
+        ssh_cmd = [
+            gcloud,
+            "compute",
+            "ssh",
+            cfg.instance_name,
+            f"--zone={cfg.zone}",
+            f"--project={cfg.project_id}",
+            "--quiet",
+            "--",
+            "-N",
+            "-o",
+            "ExitOnForwardFailure=yes",
+            "-o",
+            "ServerAliveInterval=30",
+            "-L",
+            f"127.0.0.1:{cfg.local_port}:127.0.0.1:{cfg.remote_port}",
+        ]
+        self._tunnel_proc = self._popen(ssh_cmd)
+        self.session_started_at = time.monotonic()
+        self.save({"mode": "gcp"})
+        if engine is not None and hasattr(engine, "reconfigure"):
+            engine.reconfigure(f"http://127.0.0.1:{cfg.local_port}", is_remote=True)
+        return {
+            "ok": True,
+            "mode": "gcp",
+            "tunnel_active": self.tunnel_alive(),
+            "comfy_url": f"http://127.0.0.1:{cfg.local_port}",
+        }
+
+    def stop_vm_and_tunnel(self, engine: Any, local_url: str) -> dict[str, Any]:
+        self.close_tunnel()
+        self.session_started_at = None
+        gcloud = self.gcloud_path()
+        stopped = False
+        detail = ""
+        if gcloud:
+            cfg = self.config
+            stop_cmd = [
+                gcloud,
+                "compute",
+                "instances",
+                "stop",
+                cfg.instance_name,
+                f"--zone={cfg.zone}",
+                f"--project={cfg.project_id}",
+                "--quiet",
+            ]
+            proc = self._run(stop_cmd)
+            stopped = proc.returncode == 0
+            if not stopped:
+                detail = (proc.stderr or proc.stdout or "").strip()[:300]
+        self.save({"mode": "local"})
+        if engine is not None and hasattr(engine, "reconfigure"):
+            engine.reconfigure(local_url, is_remote=False)
+        return {
+            "ok": True,
+            "mode": "local",
+            "vm_stopped": stopped,
+            "detail": detail,
+            "comfy_url": local_url,
+        }
+
+    def apply_mode(
+        self,
+        mode: str,
+        engine: Any,
+        local_url: str,
+        *,
+        remote_url: str | None = None,
+        remote_auth: str | None = None,
+    ) -> dict[str, Any]:
+        updates: dict[str, Any] = {"mode": mode}
+        if remote_url is not None:
+            updates["remote_url"] = remote_url
+        if remote_auth is not None:
+            updates["remote_auth"] = remote_auth
+        cfg = self.save(updates)
+        if cfg.mode == "local":
+            self.close_tunnel()
+            if engine is not None and hasattr(engine, "reconfigure"):
+                engine.reconfigure(local_url, is_remote=False)
+            target = local_url
+        elif cfg.mode == "gcp":
+            target = f"http://127.0.0.1:{cfg.local_port}"
+            if engine is not None and hasattr(engine, "reconfigure"):
+                engine.reconfigure(target, is_remote=True)
+        else:
+            if not cfg.remote_url.startswith(("http://", "https://")):
+                raise ValueError("remote_url debe empezar por http:// o https://")
+            target = cfg.remote_url.rstrip("/")
+            if engine is not None and hasattr(engine, "reconfigure"):
+                engine.reconfigure(target, is_remote=True, auth_header=cfg.remote_auth)
+        return {"ok": True, "mode": cfg.mode, "comfy_url": target}
+
+    def session_metrics(self) -> dict[str, Any]:
+        rate = _HOURLY_RATES_USD.get(
+            (self.config.machine_type, self.config.provisioning_model), 0.36
+        )
+        if self.session_started_at is None:
+            return {"elapsed_min": 0.0, "estimated_usd": 0.0, "hourly_rate_usd": rate}
+        elapsed_s = max(0.0, time.monotonic() - self.session_started_at)
+        elapsed_min = round(elapsed_s / 60.0, 1)
+        est = round((elapsed_s / 3600.0) * rate, 4)
+        return {"elapsed_min": elapsed_min, "estimated_usd": est, "hourly_rate_usd": rate}
+
+
+def extract_gpu_summary(engine: Any) -> dict[str, Any]:
+    """Consulta /system_stats y extrae nombre de GPU y VRAM total/libre en GB."""
+    if engine is None:
+        return {"online": False, "gpu": None}
+    try:
+        stats = engine.system_stats()
+    except Exception as exc:
+        return {"online": False, "gpu": None, "error": str(exc)[:180]}
+    devices = stats.get("devices") if isinstance(stats, dict) else None
+    if isinstance(devices, list) and devices:
+        dev = devices[0] if isinstance(devices[0], dict) else {}
+        vram_total = round(float(dev.get("vram_total") or 0) / (1024**3), 1)
+        vram_free = round(float(dev.get("vram_free") or 0) / (1024**3), 1)
+        return {
+            "online": True,
+            "gpu": {
+                "name": str(dev.get("name") or "GPU"),
+                "vram_total_gb": vram_total,
+                "vram_free_gb": vram_free,
+            },
+        }
+    return {"online": True, "gpu": None}
