@@ -3102,3 +3102,56 @@ input[type="checkbox"] {
   padding: 0.6rem 1rem 0;
 }
 
+/* Cloud GPU selector & modal (T-05) */
+.cloud-gpu-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+}
+.cloud-gpu-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted, #7f849c);
+  display: inline-block;
+}
+.cloud-gpu-dot.is-online { background: #3dd68c; }
+.cloud-gpu-dot.is-remote.is-online { background: #4ea1ff; }
+.cloud-gpu-modal-content { max-width: 620px; width: 92vw; }
+.cloud-gpu-summary {
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: var(--surface-2, rgba(255,255,255,0.04));
+  font-size: 0.85rem;
+  margin-bottom: 0.8rem;
+}
+.cloud-mode-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
+.cloud-mode-btn {
+  flex: 1;
+  padding: 0.45rem 0.7rem;
+  border-radius: 8px;
+  border: 1px solid var(--border, rgba(255,255,255,0.12));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.cloud-mode-btn.active {
+  border-color: var(--accent, #7c5cff);
+  background: rgba(124, 92, 255, 0.16);
+}
+.cloud-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+}
+.cloud-modal-grid label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem; }
+.cloud-modal-grid .cloud-full { grid-column: 1 / -1; }
+.cloud-actions-row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+
+
