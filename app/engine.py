@@ -54,11 +54,25 @@ class ComfyEngine:
         self.config = config if config is not None else load_config()
         self.base_url = str(self.config.comfy_url).rstrip("/")
         self.output_dir = Path(self.config.comfy_output_dir)
+        self.is_remote = bool(getattr(self.config, "is_remote", False))
+        self.auth_header = str(getattr(self.config, "comfy_auth_header", "") or "").strip()
         self.client_id = client_id if client_id is not None else uuid.uuid4().hex
         self.timeout_s = float(timeout_s)
         self.poll_s = float(poll_s)
         self.history_timeout_s = float(history_timeout_s)
         self._transport = transport if transport is not None else self._urllib_transport
+
+    def reconfigure(
+        self,
+        base_url: str,
+        *,
+        is_remote: bool,
+        auth_header: str = "",
+    ) -> None:
+        """Cambia en caliente el destino del engine (local <-> remoto)."""
+        self.base_url = str(base_url).rstrip("/")
+        self.is_remote = bool(is_remote)
+        self.auth_header = str(auth_header or "").strip()
 
     def _urllib_transport(
         self,
@@ -74,7 +88,10 @@ class ComfyEngine:
             method=method,
             data=body if body is not None else None,
         )
-        for key, value in (headers or {}).items():
+        merged_headers = dict(headers or {})
+        if self.auth_header and not any(k.lower() == "authorization" for k in merged_headers):
+            merged_headers["Authorization"] = self.auth_header
+        for key, value in merged_headers.items():
             request.add_header(key, value)
         try:
             with urllib.request.urlopen(
@@ -215,13 +232,166 @@ class ComfyEngine:
                         )
                     subfolder = item.get("subfolder")
                     subfolder = subfolder if isinstance(subfolder, str) else ""
-                    path = self._confine_output(subfolder, filename)
-                    if path.suffix.lower() not in wanted:
+                    if Path(filename).suffix.lower() not in wanted:
                         continue
-                    if not path.is_file():
-                        raise EngineError(f"output reportado no existe: {path}")
-                    result.append(path)
+                    if self.is_remote:
+                        result.append(
+                            self.fetch_output(
+                                filename,
+                                subfolder=subfolder,
+                                output_type=str(item.get("type") or "output"),
+                            )
+                        )
+                    else:
+                        path = self._confine_output(subfolder, filename)
+                        if not path.is_file():
+                            raise EngineError(f"output reportado no existe: {path}")
+                        result.append(path)
         return result
+
+    def upload_input(
+        self,
+        data: bytes,
+        filename: str,
+        *,
+        subfolder: str = "",
+        overwrite: bool = True,
+    ) -> str:
+        """Sube un archivo de entrada al engine (disco local o POST /upload/image remoto)."""
+        safe_name = Path(filename).name
+        if not safe_name or safe_name in (".", ".."):
+            raise EngineError(f"nombre de archivo invalido para upload_input: {filename!r}")
+        clean_sub = subfolder.strip().strip("/\\")
+        if not self.is_remote:
+            root = self.config.comfy_input_dir.resolve()
+            target_dir = (root / clean_sub).resolve() if clean_sub else root
+            if not target_dir.is_relative_to(root):
+                raise EngineError(f"subfolder fuera de comfy_input_dir: {subfolder!r}")
+            target_dir.mkdir(parents=True, exist_ok=True)
+            (target_dir / safe_name).write_bytes(data)
+            return f"{clean_sub}/{safe_name}" if clean_sub else safe_name
+
+        boundary = f"----WaifuBoundary{uuid.uuid4().hex}"
+        parts: list[bytes] = []
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="image"; filename="{safe_name}"\r\n'
+            f"Content-Type: application/octet-stream\r\n\r\n".encode("utf-8")
+            + data
+            + b"\r\n"
+        )
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="overwrite"\r\n\r\n'
+            f"{'true' if overwrite else 'false'}\r\n".encode("utf-8")
+        )
+        if clean_sub:
+            parts.append(
+                f"--{boundary}\r\n"
+                f'Content-Disposition: form-data; name="subfolder"\r\n\r\n'
+                f"{clean_sub}\r\n".encode("utf-8")
+            )
+        parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+        body = b"".join(parts)
+        headers = {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+        status, raw = self._transport(
+            "POST", "/upload/image", body, headers, max(self.timeout_s, 120.0)
+        )
+        if not (200 <= status < 300):
+            raise EngineError(f"POST /upload/image HTTP {status}: {raw[:300]!r}")
+        payload = self._json(raw)
+        if not isinstance(payload, dict) or not payload.get("name"):
+            raise EngineError(f"POST /upload/image respuesta invalida: {raw[:300]!r}")
+        remote_name = str(payload["name"])
+        remote_sub = str(payload.get("subfolder") or "").strip().strip("/\\")
+        return f"{remote_sub}/{remote_name}" if remote_sub else remote_name
+
+    def fetch_output(
+        self,
+        filename: str,
+        *,
+        subfolder: str = "",
+        output_type: str = "output",
+    ) -> Path:
+        """Descarga un artefacto generado desde GET /view hacia data/tmp_remote."""
+        safe_name = Path(filename).name
+        if not safe_name or safe_name in (".", ".."):
+            raise EngineError(f"output filename invalido: {filename!r}")
+        query = urllib.parse.urlencode(
+            {
+                "filename": safe_name,
+                "subfolder": subfolder or "",
+                "type": output_type or "output",
+            }
+        )
+        status, raw = self._transport(
+            "GET", f"/view?{query}", None, None, max(self.timeout_s, 180.0)
+        )
+        if not (200 <= status < 300):
+            raise EngineError(f"GET /view HTTP {status} para {safe_name}: {raw[:200]!r}")
+        staging = Path(self.config.data_dir) / "tmp_remote"
+        staging.mkdir(parents=True, exist_ok=True)
+        dest = staging / f"{uuid.uuid4().hex[:10]}_{safe_name}"
+        dest.write_bytes(raw)
+        return dest
+
+    def object_info(self, node_class: str | None = None) -> dict:
+        """GET /object_info (o /object_info/<node_class>) para descubrir modelos remotos."""
+        path = (
+            f"/object_info/{urllib.parse.quote(node_class, safe='')}"
+            if node_class
+            else "/object_info"
+        )
+        status, raw = self._transport("GET", path, None, None, max(self.timeout_s, 60.0))
+        if not (200 <= status < 300):
+            raise EngineError(f"object_info {status}: {raw[:300]!r}")
+        data = self._json(raw)
+        if not isinstance(data, dict):
+            raise EngineError(f"object_info sin objeto JSON: {raw[:120]!r}")
+        return data
+
+    def remote_models_snapshot(self) -> dict[str, list[str]]:
+        """Extrae listas de modelos disponibles en el engine remoto desde /object_info."""
+        info = self.object_info()
+
+        def _choices(node_name: str, field_name: str) -> list[str]:
+            node = info.get(node_name)
+            if not isinstance(node, dict):
+                return []
+            inp = node.get("input") or {}
+            req = inp.get("required") or {}
+            spec = req.get(field_name)
+            if isinstance(spec, list) and spec and isinstance(spec[0], list):
+                return [str(x).replace("\\", "/") for x in spec[0] if isinstance(x, str)]
+            return []
+
+        def _merge(*lists: list[str]) -> list[str]:
+            seen: set[str] = set()
+            out: list[str] = []
+            for lst in lists:
+                for item in lst:
+                    if item not in seen:
+                        seen.add(item)
+                        out.append(item)
+            return out
+
+        return {
+            "checkpoints": _choices("CheckpointLoaderSimple", "ckpt_name"),
+            "diffusion_models": _merge(
+                _choices("UNETLoader", "unet_name"),
+                _choices("UnetLoaderGGUF", "unet_name"),
+            ),
+            "loras": _merge(
+                _choices("LoraLoader", "lora_name"),
+                _choices("LoraLoaderModelOnly", "lora_name"),
+            ),
+            "upscale_models": _choices("UpscaleModelLoader", "model_name"),
+            "vae": _choices("VAELoader", "vae_name"),
+            "text_encoders": _merge(
+                _choices("CLIPLoader", "clip_name"),
+                _choices("DualCLIPLoader", "clip_name1"),
+            ),
+        }
 
     def system_stats(self) -> dict:
         """GET /system_stats: estado del engine como dict."""

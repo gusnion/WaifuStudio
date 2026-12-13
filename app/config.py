@@ -14,11 +14,17 @@ DEFAULT_COMFY_URL = "http://127.0.0.1:8288"
 
 @dataclass(frozen=True)
 class EngineConfig:
-    """Rutas y endpoint del engine local."""
+    """Rutas y endpoint del engine (local o remoto)."""
 
     comfy_root: Path
     comfy_url: str
     data_dir: Path
+    comfy_mode: str = "local"
+    comfy_auth_header: str = ""
+
+    @property
+    def is_remote(self) -> bool:
+        return str(self.comfy_mode or "local").strip().lower() == "remote"
 
     @property
     def comfy_input_dir(self) -> Path:
@@ -53,10 +59,15 @@ def _env_str(name: str, default: str) -> str:
 
 def load_config() -> EngineConfig:
     """Construye la config desde defaults más overrides de entorno."""
+    mode = _env_str("WAIFU_COMFY_MODE", "local").lower()
+    if mode not in ("local", "remote"):
+        mode = "local"
     return EngineConfig(
         comfy_root=_env_path("WAIFU_COMFY_ROOT", DEFAULT_COMFY_ROOT),
         comfy_url=_env_str("WAIFU_COMFY_URL", DEFAULT_COMFY_URL),
         data_dir=_env_path("WAIFU_DATA_DIR", APP_ROOT / "data"),
+        comfy_mode=mode,
+        comfy_auth_header=os.environ.get("WAIFU_COMFY_AUTH", "").strip(),
     )
 
 
@@ -66,6 +77,7 @@ def describe(cfg: EngineConfig) -> list[str]:
         f"app_root: {APP_ROOT}",
         f"comfy_root: {cfg.comfy_root}",
         f"comfy_url: {cfg.comfy_url}",
+        f"comfy_mode: {cfg.comfy_mode}",
         f"comfy_input_dir: {cfg.comfy_input_dir}",
         f"comfy_output_dir: {cfg.comfy_output_dir}",
         f"comfy_workflows_dir: {cfg.comfy_workflows_dir}",
