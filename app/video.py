@@ -1179,7 +1179,9 @@ def find_ffmpeg() -> str | None:
     if path and Path(path).is_file():
         return path
     for cand in (
+        APP_ROOT / "tools" / "ffmpeg" / "ffmpeg",
         APP_ROOT / "tools" / "ffmpeg" / "ffmpeg.exe",
+        APP_ROOT / "tools" / "ffmpeg",
         APP_ROOT / "tools" / "ffmpeg.exe",
     ):
         if cand.is_file():

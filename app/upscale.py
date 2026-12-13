@@ -610,6 +610,7 @@ def probe_video_metadata(
     exe = str(ffprobe_bin) if ffprobe_bin else (
         os.environ.get("FFPROBE_PATH")
         or shutil.which("ffprobe")
+        or (str(APP_ROOT / "tools" / "ffmpeg" / "ffprobe") if (APP_ROOT / "tools" / "ffmpeg" / "ffprobe").is_file() else None)
         or (str(APP_ROOT / "tools" / "ffmpeg" / "ffprobe.exe") if (APP_ROOT / "tools" / "ffmpeg" / "ffprobe.exe").is_file() else None)
     )
     if exe:

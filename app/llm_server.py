@@ -30,7 +30,11 @@ PORT_ENV = "WAIFU_LLM_PORT"
 MODEL_ENV = "WAIFU_LLM_MODEL"
 MMPROJ_ENV = "WAIFU_LLM_MMPROJ"
 THREADS_ENV = "WAIFU_LLM_THREADS"
-SERVER_REL = "tools/llama.cpp/llama-server.exe"
+SERVER_REL = (
+    "tools/llama.cpp/llama-server.exe"
+    if sys.platform == "win32"
+    else "tools/llama.cpp/llama-server"
+)
 MODEL_REL = (
     "ComfyUI/models/llm/qwen35-9b-nsfw-captioning/"
     "qwen3.5-9b-nsfw-captioning-v5.Q4_K_M.gguf"

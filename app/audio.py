@@ -479,11 +479,14 @@ def probe_clip_audio(video_path: Path, ffmpeg_bin: str | Path | None = None) -> 
         raise EngineError(f"Clip de vídeo no encontrado: {video_path}")
 
     exe = str(ffmpeg_bin) if ffmpeg_bin else find_ffmpeg()
-    ffprobe_exe = (
-        (Path(exe).with_name("ffprobe.exe") if exe else None)
-        or (APP_ROOT / "tools" / "ffmpeg" / "ffprobe.exe" if (APP_ROOT / "tools" / "ffmpeg" / "ffprobe.exe").is_file() else None)
-        or shutil.which("ffprobe")
-    )
+    ffprobe_cands: list[Path] = []
+    if exe:
+        ffprobe_cands.extend([Path(exe).with_name("ffprobe"), Path(exe).with_name("ffprobe.exe")])
+    ffprobe_cands.extend([
+        APP_ROOT / "tools" / "ffmpeg" / "ffprobe",
+        APP_ROOT / "tools" / "ffmpeg" / "ffprobe.exe",
+    ])
+    ffprobe_exe: str | Path | None = next((p for p in ffprobe_cands if p.is_file()), None) or shutil.which("ffprobe")
 
     width, height, frames, duration, fps_val = 0, 0, 0, 5.0, 16.0
     has_audio = False

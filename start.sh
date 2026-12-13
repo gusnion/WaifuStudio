@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PY="$ROOT/.venv-linux/bin/python"
+if [ ! -x "$PY" ]; then
+  PY="$ROOT/.venv/bin/python"
+fi
+if [ ! -x "$PY" ]; then
+  echo "ERROR: No se encontro entorno Python Linux (.venv-linux o .venv)." >&2
+  exit 1
+fi
+PORT="${WAIFU_APP_PORT:-8765}"
+HOST="${WAIFU_APP_HOST:-127.0.0.1}"
+mkdir -p "$ROOT/data/run" "$ROOT/data/logs"
+PID_FILE="$ROOT/data/run/app.pid"
+if [ -f "$PID_FILE" ] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
+  echo "WaifuStudio ya esta corriendo (PID $(cat "$PID_FILE")) en http://$HOST:$PORT"
+  exit 0
+fi
+cd "$ROOT"
+nohup "$PY" -m uvicorn app.server:app --host "$HOST" --port "$PORT" > "$ROOT/data/logs/app.log" 2>&1 &
+echo $! > "$PID_FILE"
+echo "WaifuStudio iniciado (PID $(cat "$PID_FILE")) -> http://$HOST:$PORT"

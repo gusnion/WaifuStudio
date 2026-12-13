@@ -395,10 +395,25 @@ async def api_timeline_reveal(request: Request) -> Any:
         )
 
     if os.name != "nt":
-        return JSONResponse(
-            status_code=400,
-            content={"error": "Abrir carpeta en Explorer solo esta disponible en Windows"},
-        )
+        opener = shutil.which("xdg-open") or shutil.which("open")
+        if not opener:
+            return JSONResponse(
+                status_code=400,
+                content={"error": "No se encontro xdg-open/open para abrir la carpeta"},
+            )
+        folder_path = str(target if target.is_dir() else target.parent)
+        try:
+            subprocess.Popen([opener, folder_path])
+        except Exception as exc:
+            return JSONResponse(
+                status_code=500,
+                content={"error": f"No se pudo abrir la carpeta: {exc}"},
+            )
+        return {
+            "ok": True,
+            "path": str(target),
+            "folder": folder_path,
+        }
 
     try:
         if target.is_dir():
