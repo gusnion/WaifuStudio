@@ -15,6 +15,9 @@ PROFILE="${1:-minimax-h3}"
 PY="/opt/waifu-cloud/.venv/bin/python"
 MODELS="/opt/waifu-cloud/ComfyUI/models"
 
+sudo systemctl stop waifu-idle-shutdown.timer 2>/dev/null || true
+trap 'sudo date +%s | sudo tee /var/run/waifu-last-active >/dev/null 2>&1 || true; sudo systemctl start waifu-idle-shutdown.timer 2>/dev/null || true' EXIT
+
 sudo HF_HUB_DISABLE_XET=1 "$PY" - "$PROFILE" "$MODELS" <<'PYEOF'
 import sys
 from pathlib import Path
