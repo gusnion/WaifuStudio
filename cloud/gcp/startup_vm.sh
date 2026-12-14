@@ -19,7 +19,7 @@ fi
 if [ ! -x "$VENV_DIR/bin/python" ]; then
   python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install --upgrade pip
-  "$VENV_DIR/bin/pip" install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu124
+  "$VENV_DIR/bin/pip" install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
   "$VENV_DIR/bin/pip" install -r "$COMFY_DIR/requirements.txt" huggingface_hub hf_transfer
 fi
 
