@@ -36,7 +36,7 @@ class CloudConfig:
     remote_url: str = ""
     remote_auth: str = ""
     project_id: str = "waifu-517605"
-    zone: str = "us-central1-a"
+    zone: str = "us-east4-c"
     instance_name: str = "waifu-gpu-l4"
     machine_type: str = "g2-standard-12"
     provisioning_model: str = "SPOT"

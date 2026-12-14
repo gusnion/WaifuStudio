@@ -62,7 +62,7 @@ function renderStatus(data) {
   }
 
   if ($("cloud-gcp-project")) $("cloud-gcp-project").value = cfg.project_id || "waifu-517605";
-  if ($("cloud-gcp-zone")) $("cloud-gcp-zone").value = cfg.zone || "us-central1-a";
+  if ($("cloud-gcp-zone")) $("cloud-gcp-zone").value = cfg.zone || "us-east4-c";
   if ($("cloud-gcp-instance")) $("cloud-gcp-instance").value = cfg.instance_name || "waifu-gpu-l4";
   if ($("cloud-gcp-machine")) $("cloud-gcp-machine").value = cfg.machine_type || "g2-standard-12";
   if ($("cloud-gcp-prov")) $("cloud-gcp-prov").value = cfg.provisioning_model || "SPOT";

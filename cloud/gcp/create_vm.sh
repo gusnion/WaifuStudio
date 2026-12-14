@@ -3,7 +3,7 @@
 set -euo pipefail
 
 PROJECT_ID="${GCP_PROJECT_ID:-waifu-517605}"
-ZONE="${GCP_ZONE:-us-central1-a}"
+ZONE="${GCP_ZONE:-us-east4-c}"
 REGION="${ZONE%-*}"
 INSTANCE_NAME="${GCP_INSTANCE_NAME:-waifu-gpu-l4}"
 MACHINE_TYPE="${GCP_MACHINE_TYPE:-g2-standard-12}"
