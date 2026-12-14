@@ -14,9 +14,9 @@ set -euo pipefail
 PROFILE="${1:-minimax-h3}"
 PY="/opt/waifu-cloud/.venv/bin/python"
 MODELS="/opt/waifu-cloud/ComfyUI/models"
-export HF_HUB_ENABLE_HF_TRANSFER=1
+export HF_XET_HIGH_PERFORMANCE=1
 
-"$PY" - "$PROFILE" "$MODELS" <<'PYEOF'
+sudo HF_XET_HIGH_PERFORMANCE=1 "$PY" - "$PROFILE" "$MODELS" <<'PYEOF'
 import sys
 from pathlib import Path
 from huggingface_hub import hf_hub_download

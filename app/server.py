@@ -159,10 +159,23 @@ def create_app(
                     p_mgr.stop()
 
     app = FastAPI(title="WAIFU", lifespan=lifespan)
+    shared_engine = ComfyEngine(cfg)
+
+    def _active_engine():
+        eng = factory()
+        if eng is not shared_engine and hasattr(eng, "reconfigure"):
+            eng.reconfigure(
+                shared_engine.base_url,
+                is_remote=shared_engine.is_remote,
+                auth_header=shared_engine.auth_header,
+            )
+        return eng
+
     app.state.config = cfg
     app.state.store = st
     app.state.registry = reg
-    app.state.engine_factory = factory
+    app.state.engine = shared_engine
+    app.state.engine_factory = _active_engine if engine_factory is None else factory
     app.state.llm = llm
     app.state.queue = queue
     app.state.jobs = {}
