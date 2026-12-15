@@ -61,7 +61,11 @@ function renderStatus(data) {
     summary.textContent = parts.join(" · ");
   }
 
-  if ($("cloud-gcp-project")) $("cloud-gcp-project").value = cfg.project_id || "waifu-517605";
+  if ($("cloud-gcp-account")) {
+    const acc = data?.gcp_account || "";
+    $("cloud-gcp-account").textContent = acc ? `Cuenta GCP: ${acc}` : "Cuenta GCP: no conectada (usa el boton para iniciar sesion)";
+  }
+  if ($("cloud-gcp-project")) $("cloud-gcp-project").value = cfg.project_id || "";
   if ($("cloud-gcp-zone")) $("cloud-gcp-zone").value = cfg.zone || "us-east4-c";
   if ($("cloud-gcp-instance")) $("cloud-gcp-instance").value = cfg.instance_name || "waifu-gpu-l4";
   if ($("cloud-gcp-machine")) $("cloud-gcp-machine").value = cfg.machine_type || "g2-standard-12";
@@ -130,6 +134,14 @@ export function initCloudGpu() {
     if (!res.ok) return setFeedback(data.error || "Error cambiando a local", true);
     setFeedback("Motor en modo Local.");
     await refreshCloudStatus(false);
+  });
+
+  on("btn-cloud-gcp-auth", "click", async () => {
+    setFeedback("Abriendo inicio de sesion de Google Cloud en tu navegador...");
+    const res = await fetch("/api/cloud/gcp/auth", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) return setFeedback(data.error || "No se pudo iniciar sesion en gcloud", true);
+    setFeedback(data.message || "Completa el inicio de sesion en tu navegador.");
   });
 
   on("btn-cloud-gcp-save", "click", async () => {

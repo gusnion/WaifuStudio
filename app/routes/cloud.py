@@ -27,6 +27,7 @@ async def api_cloud_status(request: Request, check_vm: bool = False) -> dict:
     eng = getattr(request.app.state, "engine", None)
     gpu_info = extract_gpu_summary(eng)
     vm_info = mgr.vm_status() if check_vm else {"vm_state": "UNKNOWN", "gcloud_installed": bool(mgr.gcloud_path())}
+    gcp_account = mgr.active_account() if check_vm else ""
     return {
         "ok": True,
         "config": mgr.config.to_public_dict(),
@@ -34,9 +35,19 @@ async def api_cloud_status(request: Request, check_vm: bool = False) -> dict:
         "active_url": str(getattr(eng, "base_url", DEFAULT_COMFY_URL)),
         "tunnel_active": mgr.tunnel_alive(),
         "vm": vm_info,
+        "gcp_account": gcp_account,
         "engine": gpu_info,
         "session": mgr.session_metrics(),
     }
+
+
+@router.post("/api/cloud/gcp/auth")
+async def api_cloud_gcp_auth(request: Request):
+    mgr = _manager(request)
+    try:
+        return mgr.launch_auth_login()
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
 
 
 @router.put("/api/cloud/config")

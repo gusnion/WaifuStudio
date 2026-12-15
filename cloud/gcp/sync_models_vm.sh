@@ -2,7 +2,11 @@
 # Descarga Minimax H3 (Comfy-Org/MiniMax-H3 + lightx2v/Minimax-h3-Turbo) dentro de la VM GCP.
 set -euo pipefail
 
-PROJECT_ID="${GCP_PROJECT_ID:-waifu-517605}"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+if [ -z "$PROJECT_ID" ] || [ "$PROJECT_ID" = "(unset)" ]; then
+  echo "ERROR: Define GCP_PROJECT_ID o ejecuta 'gcloud config set project TU_PROYECTO'." >&2
+  exit 1
+fi
 ZONE="${GCP_ZONE:-us-east4-c}"
 INSTANCE_NAME="${GCP_INSTANCE_NAME:-waifu-gpu-l4}"
 PROFILE="${1:-minimax-h3}"

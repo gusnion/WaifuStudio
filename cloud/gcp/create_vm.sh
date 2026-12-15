@@ -2,7 +2,11 @@
 # Crea la VM GPU NVIDIA L4 (24 GB VRAM) en Google Cloud Compute Engine para WaifuStudio.
 set -euo pipefail
 
-PROJECT_ID="${GCP_PROJECT_ID:-waifu-517605}"
+PROJECT_ID="${GCP_PROJECT_ID:-$(gcloud config get-value project 2>/dev/null || true)}"
+if [ -z "$PROJECT_ID" ] || [ "$PROJECT_ID" = "(unset)" ]; then
+  echo "ERROR: Define GCP_PROJECT_ID o ejecuta 'gcloud config set project TU_PROYECTO'." >&2
+  exit 1
+fi
 ZONE="${GCP_ZONE:-us-east4-c}"
 REGION="${ZONE%-*}"
 INSTANCE_NAME="${GCP_INSTANCE_NAME:-waifu-gpu-l4}"

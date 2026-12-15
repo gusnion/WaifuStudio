@@ -2414,8 +2414,12 @@
         </div>
 
         <div id="cloud-pane-gcp" class="cloud-pane hidden">
+          <div class="cloud-auth-row">
+            <span id="cloud-gcp-account" class="hint">Cuenta GCP: verificando...</span>
+            <button id="btn-cloud-gcp-auth" type="button">Conectar cuenta Google Cloud</button>
+          </div>
           <div class="cloud-modal-grid">
-            <label>Proyecto GCP <input id="cloud-gcp-project" type="text" value="waifu-517605"></label>
+            <label>Proyecto GCP <input id="cloud-gcp-project" type="text" value="" placeholder="tu-proyecto-gcp"></label>
             <label>Zona <input id="cloud-gcp-zone" type="text" value="us-east4-c"></label>
             <label>Instancia VM <input id="cloud-gcp-instance" type="text" value="waifu-gpu-l4"></label>
             <label>Maquina

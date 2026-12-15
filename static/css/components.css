@@ -3153,5 +3153,13 @@ input[type="checkbox"] {
 .cloud-modal-grid label { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.82rem; }
 .cloud-modal-grid .cloud-full { grid-column: 1 / -1; }
 .cloud-actions-row { display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center; }
+.cloud-auth-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.6rem;
+  margin-bottom: 0.8rem;
+  flex-wrap: wrap;
+}
 
 

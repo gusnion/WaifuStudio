@@ -43,8 +43,8 @@ class CloudGcpTests(unittest.TestCase):
 
     def test_save_and_load_config(self) -> None:
         mgr = CloudManager(self.cfg.data_dir)
-        saved = mgr.save({"project_id": "waifu-517605", "machine_type": "g2-standard-12", "idle_shutdown_min": 15})
-        self.assertEqual(saved.project_id, "waifu-517605")
+        saved = mgr.save({"project_id": "demo-gcp-project", "machine_type": "g2-standard-12", "idle_shutdown_min": 15})
+        self.assertEqual(saved.project_id, "demo-gcp-project")
         self.assertEqual(saved.idle_shutdown_min, 15)
         mgr2 = CloudManager(self.cfg.data_dir)
         self.assertEqual(mgr2.config.idle_shutdown_min, 15)
@@ -67,6 +67,7 @@ class CloudGcpTests(unittest.TestCase):
             return dummy_proc
 
         mgr = CloudManager(self.cfg.data_dir, run_fn=fake_run, popen_fn=fake_popen)
+        mgr.save({"project_id": "demo-gcp-project"})
         eng = ComfyEngine(self.cfg)
         with patch.object(CloudManager, "gcloud_path", return_value="/usr/bin/gcloud"):
             res = mgr.start_vm_and_tunnel(eng)

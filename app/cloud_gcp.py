@@ -35,7 +35,7 @@ class CloudConfig:
     mode: str = "local"
     remote_url: str = ""
     remote_auth: str = ""
-    project_id: str = "waifu-517605"
+    project_id: str = ""
     zone: str = "us-east4-c"
     instance_name: str = "waifu-gpu-l4"
     machine_type: str = "g2-standard-12"
@@ -118,6 +118,9 @@ class CloudManager:
                         raise ValueError(f"provisioning_model invalido: {val!r}")
                 elif key in ("project_id", "zone", "instance_name", "machine_type"):
                     val = str(val).strip()
+                    if key == "project_id" and not val:
+                        cur[key] = ""
+                        continue
                     if not _SAFE_ID.match(val):
                         raise ValueError(f"{key} invalido: {val!r}")
                 elif key in ("disk_gb", "local_port", "remote_port", "idle_shutdown_min"):
@@ -160,6 +163,28 @@ class CloudManager:
             pass
         self._tunnel_proc = None
 
+    def active_account(self) -> str:
+        gcloud = self.gcloud_path()
+        if not gcloud:
+            return ""
+        try:
+            proc = self._run([gcloud, "auth", "list", "--filter=status:ACTIVE", "--format=value(account)"])
+            if proc.returncode == 0:
+                return (proc.stdout or "").strip().splitlines()[0].strip() if (proc.stdout or "").strip() else ""
+        except Exception:
+            pass
+        return ""
+
+    def launch_auth_login(self) -> dict[str, Any]:
+        gcloud = self.gcloud_path()
+        if not gcloud:
+            raise RuntimeError("gcloud CLI no encontrado; instala Google Cloud SDK primero")
+        self._popen([gcloud, "auth", "login"])
+        return {
+            "ok": True,
+            "message": "Se abrio el inicio de sesion de Google Cloud en tu navegador. Al completar, vuelve y pulsa Guardar/Encender.",
+        }
+
     def vm_status(self) -> dict[str, Any]:
         gcloud = self.gcloud_path()
         if not gcloud:
@@ -169,6 +194,12 @@ class CloudManager:
                 "detail": "gcloud CLI no encontrado en PATH",
             }
         cfg = self.config
+        if not cfg.project_id:
+            return {
+                "vm_state": "NO_PROJECT",
+                "gcloud_installed": True,
+                "detail": "Configura tu Proyecto GCP primero",
+            }
         cmd = [
             gcloud,
             "compute",
@@ -207,6 +238,8 @@ class CloudManager:
         if not gcloud:
             raise RuntimeError("gcloud CLI no encontrado; instala Google Cloud SDK primero")
         cfg = self.config
+        if not cfg.project_id:
+            raise RuntimeError("Ingresa tu Proyecto GCP antes de encender la VM")
         start_cmd = [
             gcloud,
             "compute",
