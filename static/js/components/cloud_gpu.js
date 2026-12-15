@@ -103,23 +103,23 @@ export function initCloudGpu() {
   const modal = $("cloud-gpu-modal");
   if (!btnOpen || !modal) return;
 
-  on(btnOpen, "click", async () => {
+  btnOpen.addEventListener("click", async () => {
     modal.classList.remove("hidden");
     setFeedback("");
     const data = await refreshCloudStatus(true);
     showPane(data?.config?.mode || "local");
   });
 
-  on($("btn-cloud-gpu-close"), "click", closeCloudModal);
-  on(modal, "click", (e) => {
+  on("btn-cloud-gpu-close", "click", closeCloudModal);
+  modal.addEventListener("click", (e) => {
     if (e.target === modal) closeCloudModal();
   });
 
   document.querySelectorAll(".cloud-mode-btn").forEach((btn) => {
-    on(btn, "click", () => showPane(btn.dataset.cloudMode || "local"));
+    btn.addEventListener("click", () => showPane(btn.dataset.cloudMode || "local"));
   });
 
-  on($("btn-cloud-use-local"), "click", async () => {
+  on("btn-cloud-use-local", "click", async () => {
     setFeedback("Cambiando a GPU Local...");
     const res = await fetch("/api/cloud/mode", {
       method: "POST",
@@ -132,7 +132,7 @@ export function initCloudGpu() {
     await refreshCloudStatus(false);
   });
 
-  on($("btn-cloud-gcp-save"), "click", async () => {
+  on("btn-cloud-gcp-save", "click", async () => {
     setFeedback("Guardando configuracion GCP...");
     const res = await fetch("/api/cloud/config", {
       method: "PUT",
@@ -145,7 +145,7 @@ export function initCloudGpu() {
     await refreshCloudStatus(true);
   });
 
-  on($("btn-cloud-gcp-start"), "click", async () => {
+  on("btn-cloud-gcp-start", "click", async () => {
     setFeedback("Encendiendo VM GCP y abriendo tunel SSH...");
     await fetch("/api/cloud/config", {
       method: "PUT",
@@ -159,7 +159,7 @@ export function initCloudGpu() {
     await refreshCloudStatus(true);
   });
 
-  on($("btn-cloud-gcp-stop"), "click", async () => {
+  on("btn-cloud-gcp-stop", "click", async () => {
     setFeedback("Cerrando tunel y apagando VM GCP...");
     const res = await fetch("/api/cloud/stop", { method: "POST" });
     const data = await res.json();
@@ -168,7 +168,7 @@ export function initCloudGpu() {
     await refreshCloudStatus(true);
   });
 
-  on($("btn-cloud-remote-probe"), "click", async () => {
+  on("btn-cloud-remote-probe", "click", async () => {
     const url = $("cloud-remote-url")?.value?.trim() || "";
     const auth = $("cloud-remote-auth")?.value?.trim() || "";
     setFeedback("Probando conexion...");
@@ -183,7 +183,7 @@ export function initCloudGpu() {
     setFeedback(`Conexion OK: ${gpu}`);
   });
 
-  on($("btn-cloud-remote-apply"), "click", async () => {
+  on("btn-cloud-remote-apply", "click", async () => {
     const remote_url = $("cloud-remote-url")?.value?.trim() || "";
     const remote_auth = $("cloud-remote-auth")?.value?.trim() || "";
     setFeedback("Activando engine remoto...");
