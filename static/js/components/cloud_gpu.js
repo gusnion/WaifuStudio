@@ -4,6 +4,29 @@ import { $, on } from "../dom.js";
 
 let currentStatus = null;
 let selectedPane = "local";
+let pollTimer = null;
+
+function stopPolling() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function startPolling(intervalMs = 4000, maxTicks = 20) {
+  stopPolling();
+  let ticks = 0;
+  pollTimer = setInterval(async () => {
+    ticks += 1;
+    const data = await refreshCloudStatus(false);
+    if (data?.engine?.online) {
+      setFeedback(`Conectado: ${data.engine.gpu ? `${data.engine.gpu.name} (${data.engine.gpu.vram_total_gb} GB)` : data.active_url}`);
+      stopPolling();
+    } else if (ticks >= maxTicks) {
+      stopPolling();
+    }
+  }, intervalMs);
+}
 
 function setFeedback(text, isError = false) {
   const el = $("cloud-gpu-feedback");
@@ -167,11 +190,13 @@ export function initCloudGpu() {
     const res = await fetch("/api/cloud/start", { method: "POST" });
     const data = await res.json();
     if (!res.ok) return setFeedback(data.error || "No se pudo encender la VM", true);
-    setFeedback(`VM encendida y tunel activo en ${data.comfy_url}`);
+    setFeedback(`VM encendida y tunel abriendose en ${data.comfy_url}... esperando a ComfyUI`);
     await refreshCloudStatus(true);
+    startPolling(4000, 30);
   });
 
   on("btn-cloud-gcp-stop", "click", async () => {
+    stopPolling();
     setFeedback("Cerrando tunel y apagando VM GCP...");
     const res = await fetch("/api/cloud/stop", { method: "POST" });
     const data = await res.json();

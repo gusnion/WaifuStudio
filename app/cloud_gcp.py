@@ -280,6 +280,8 @@ class CloudManager:
             "--",
             "-N",
             "-o",
+            "StrictHostKeyChecking=accept-new",
+            "-o",
             "ExitOnForwardFailure=yes",
             "-o",
             "ServerAliveInterval=30",
