@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
@@ -25,9 +27,15 @@ def _manager(request: Request) -> CloudManager:
 async def api_cloud_status(request: Request, check_vm: bool = False) -> dict:
     mgr = _manager(request)
     eng = getattr(request.app.state, "engine", None)
-    gpu_info = extract_gpu_summary(eng)
-    vm_info = mgr.vm_status() if check_vm else {"vm_state": "UNKNOWN", "gcloud_installed": bool(mgr.gcloud_path())}
-    gcp_account = mgr.active_account() if check_vm else ""
+    gpu_info = await asyncio.to_thread(extract_gpu_summary, eng)
+    if check_vm:
+        vm_info, gcp_account = await asyncio.gather(
+            asyncio.to_thread(mgr.vm_status),
+            asyncio.to_thread(mgr.active_account),
+        )
+    else:
+        vm_info = {"vm_state": "UNKNOWN", "gcloud_installed": bool(mgr.gcloud_path())}
+        gcp_account = ""
     return {
         "ok": True,
         "config": mgr.config.to_public_dict(),
@@ -94,7 +102,7 @@ async def api_cloud_start(request: Request):
     mgr = _manager(request)
     eng = getattr(request.app.state, "engine", None)
     try:
-        return mgr.start_vm_and_tunnel(eng)
+        return await asyncio.to_thread(mgr.start_vm_and_tunnel, eng)
     except RuntimeError as exc:
         return JSONResponse(status_code=503, content={"error": str(exc)})
 
@@ -104,7 +112,7 @@ async def api_cloud_stop(request: Request):
     mgr = _manager(request)
     eng = getattr(request.app.state, "engine", None)
     local_url = str(getattr(request.app.state.config, "comfy_url", DEFAULT_COMFY_URL))
-    return mgr.stop_vm_and_tunnel(eng, local_url)
+    return await asyncio.to_thread(mgr.stop_vm_and_tunnel, eng, local_url)
 
 
 @router.post("/api/cloud/probe")

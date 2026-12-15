@@ -59,7 +59,15 @@ function renderStatus(data) {
   const mode = cfg.mode || "local";
   const online = Boolean(eng.online);
   const gpu = eng.gpu;
-  const gpuShort = gpu ? `${gpu.name.replace("NVIDIA GeForce ", "").replace("NVIDIA ", "")} ${gpu.vram_total_gb}GB` : (online ? "Online" : "Offline");
+  const cleanGpuName = gpu
+    ? String(gpu.name || "GPU")
+        .replace(/^cuda:\d+\s*/i, "")
+        .replace(/\s*:\s*cudaMallocAsync.*$/i, "")
+        .replace(/NVIDIA\s+GeForce\s+/i, "")
+        .replace(/NVIDIA\s+/i, "")
+        .trim()
+    : "";
+  const gpuShort = gpu ? `${cleanGpuName} ${gpu.vram_total_gb}GB` : (online ? "Online" : "Offline");
 
   if (dot) {
     dot.classList.toggle("is-online", online);
@@ -197,12 +205,18 @@ export function initCloudGpu() {
 
   on("btn-cloud-gcp-stop", "click", async () => {
     stopPolling();
-    setFeedback("Cerrando tunel y apagando VM GCP...");
-    const res = await fetch("/api/cloud/stop", { method: "POST" });
-    const data = await res.json();
-    if (!res.ok) return setFeedback(data.error || "No se pudo apagar la VM", true);
-    setFeedback("VM apagada ($0/h GPU) y motor restaurado a Local.");
-    await refreshCloudStatus(true);
+    const btnStop = $("btn-cloud-gcp-stop");
+    if (btnStop) btnStop.disabled = true;
+    setFeedback("Cerrando tunel y enviando apagado a la VM GCP...");
+    try {
+      const res = await fetch("/api/cloud/stop", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) return setFeedback(data.error || "No se pudo apagar la VM", true);
+      setFeedback("Apagado enviado a GCP ($0/h GPU) y motor restaurado a Local.");
+      await refreshCloudStatus(true);
+    } finally {
+      if (btnStop) btnStop.disabled = false;
+    }
   });
 
   on("btn-cloud-remote-probe", "click", async () => {

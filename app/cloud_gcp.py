@@ -316,6 +316,7 @@ class CloudManager:
                 cfg.instance_name,
                 f"--zone={cfg.zone}",
                 f"--project={cfg.project_id}",
+                "--async",
                 "--quiet",
             ]
             proc = self._run(stop_cmd)
