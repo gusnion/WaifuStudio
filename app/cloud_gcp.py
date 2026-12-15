@@ -240,6 +240,15 @@ class CloudManager:
         cfg = self.config
         if not cfg.project_id:
             raise RuntimeError("Ingresa tu Proyecto GCP antes de encender la VM")
+        # Sincronizar machine_type en GCP si la VM esta detenida y el usuario cambio de maquina
+        vm_info = self.vm_status()
+        if vm_info.get("vm_state") == "TERMINATED" and vm_info.get("machine_type") != cfg.machine_type:
+            self._run([
+                gcloud, "compute", "instances", "set-machine-type",
+                cfg.instance_name, f"--zone={cfg.zone}", f"--project={cfg.project_id}",
+                f"--machine-type={cfg.machine_type}", "--quiet",
+            ])
+
         start_cmd = [
             gcloud,
             "compute",
@@ -253,6 +262,11 @@ class CloudManager:
         proc = self._run(start_cmd)
         if proc.returncode != 0:
             detail = (proc.stderr or proc.stdout or "error al iniciar VM").strip()
+            if "ZONE_RESOURCE_POOL_EXHAUSTED" in detail:
+                raise RuntimeError(
+                    f"Sin stock de {cfg.machine_type} ({cfg.provisioning_model}) en {cfg.zone} en este momento. "
+                    "Prueba cambiar a g2-standard-8 / STANDARD o reintentar en unos minutos."
+                )
             raise RuntimeError(f"No se pudo encender VM {cfg.instance_name}: {detail[:300]}")
         self.close_tunnel()
         ssh_cmd = [

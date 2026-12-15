@@ -74,8 +74,8 @@ class CloudGcpTests(unittest.TestCase):
             self.assertTrue(res["ok"])
             self.assertTrue(eng.is_remote)
             self.assertTrue(mgr.tunnel_alive())
-            self.assertIn("start", cmds[0])
-            self.assertIn("ssh", cmds[1])
+            self.assertTrue(any("start" in c for c in cmds))
+            self.assertTrue(any("ssh" in c for c in cmds))
 
             stop_res = mgr.stop_vm_and_tunnel(eng, "http://127.0.0.1:8288")
             self.assertTrue(stop_res["ok"])
