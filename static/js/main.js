@@ -23,6 +23,7 @@ import { initUpscalerTab, applyUpscaleKind, loadUpscaleGallery, loadUpscaleModel
 import { initGalleryTab, loadGalleryTab, closeGalleryModal, closeCustomTagsModal } from "./tabs/gallery.js";
 import { initHeader } from "./components/header.js";
 import { initCloudGpu } from "./components/cloud_gpu.js";
+import { initCloudWizard } from "./components/cloud_wizard.js";
 import { initFirstRun } from "./components/first_run.js";
 import { initTheme } from "./components/theme.js";
 import { initTooltipHelp } from "./components/tooltip_help.js";
@@ -243,7 +244,7 @@ function bind() {
       }
     }
   });
-  initHeader(); initCloudGpu(); initI18n(); initTooltipHelp(); initFirstRun(); initTheme();
+  initHeader(); initCloudGpu(); initCloudWizard(); initI18n(); initTooltipHelp(); initFirstRun(); initTheme();
   initCompare(); initLightbox(); initPromptZones(); initPromptPopover();
   initOcPicker(); initOcTrain(); initLoras(); initVision(); initPreprompts();
   window.addEventListener("waifu:switch-tab", (event) => {

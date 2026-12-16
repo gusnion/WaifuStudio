@@ -37,13 +37,22 @@ function setFeedback(text, isError = false) {
 
 function showPane(mode) {
   selectedPane = mode;
-  for (const m of ["local", "gcp", "remote"]) {
+  for (const m of ["local", "gcp", "runpod", "remote"]) {
     const pane = $(`cloud-pane-${m}`);
     if (pane) pane.classList.toggle("hidden", m !== mode);
   }
   document.querySelectorAll(".cloud-mode-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cloudMode === mode);
   });
+}
+
+export async function openCloudModal(paneMode = null) {
+  const modal = $("cloud-gpu-modal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  setFeedback("");
+  const data = await refreshCloudStatus(true);
+  showPane(paneMode || data?.config?.mode || "local");
 }
 
 function renderStatus(data) {
@@ -74,8 +83,13 @@ function renderStatus(data) {
     dot.classList.toggle("is-remote", Boolean(data?.is_remote));
   }
   if (label) {
-    const prefix = mode === "gcp" ? "GCP" : (mode === "remote" ? "Nube" : "Local");
+    const prefix = mode === "gcp" ? "GCP" : (mode === "runpod" ? "RunPod" : (mode === "remote" ? "Nube" : "Local"));
     label.textContent = `${prefix}: ${gpuShort}`;
+  }
+  const quickStop = $("btn-cloud-quick-stop");
+  if (quickStop) {
+    const showQuick = Boolean(online && (mode === "gcp" || mode === "runpod"));
+    quickStop.classList.toggle("hidden", !showQuick);
   }
   if (summary) {
     const parts = [
@@ -106,6 +120,11 @@ function renderStatus(data) {
   if ($("cloud-gcp-machine")) $("cloud-gcp-machine").value = cfg.machine_type || "g2-standard-12";
   if ($("cloud-gcp-prov")) $("cloud-gcp-prov").value = cfg.provisioning_model || "SPOT";
   if ($("cloud-gcp-idle")) $("cloud-gcp-idle").value = cfg.idle_shutdown_min || 20;
+  if ($("cloud-runpod-pod") && cfg.runpod_pod_id) $("cloud-runpod-pod").value = cfg.runpod_pod_id;
+  if ($("cloud-runpod-gpu") && cfg.runpod_gpu_type) $("cloud-runpod-gpu").value = cfg.runpod_gpu_type;
+  if ($("cloud-runpod-balance") && cfg.has_runpod_key) {
+    $("cloud-runpod-balance").textContent = "RunPod: API Key guardada en local (pulsa Validar para ver saldo/Pods)";
+  }
   if ($("cloud-remote-url") && cfg.remote_url) $("cloud-remote-url").value = cfg.remote_url;
 }
 
@@ -177,6 +196,92 @@ export function initCloudGpu() {
     const data = await res.json();
     if (!res.ok) return setFeedback(data.error || "No se pudo iniciar sesion en gcloud", true);
     setFeedback(data.message || "Completa el inicio de sesion en tu navegador.");
+  });
+
+  on("btn-cloud-gcp-quota", "click", async () => {
+    setFeedback("Consultando cuota GPUS_ALL_REGIONS en GCP...");
+    await fetch("/api/cloud/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectGcpConfig()),
+    });
+    const res = await fetch("/api/cloud/gcp/quota");
+    const data = await res.json();
+    if (!data.ok) return setFeedback(data.error || "No se pudo consultar la cuota", true);
+    if (data.l4_ready) {
+      setFeedback(`Cuota OK: GPUS_ALL_REGIONS = ${data.global_gpu_limit}. Listo para crear/encender VM L4.`);
+    } else {
+      setFeedback(`Cuota GPUS_ALL_REGIONS = ${data.global_gpu_limit}. Solicita subirla a 1 en: ${data.quota_url}`, true);
+    }
+  });
+
+  on("btn-cloud-gcp-create", "click", async () => {
+    setFeedback("Creando VM L4 en la primera zona con stock disponible (puede tardar ~1 min)...");
+    await fetch("/api/cloud/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(collectGcpConfig()),
+    });
+    const res = await fetch("/api/cloud/gcp/create", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) return setFeedback(data.error || "No se pudo crear la VM", true);
+    setFeedback(`VM ${data.instance_name} creada en ${data.zone}. Espera ~3-4 min a que instale ComfyUI y pulsa Encender.`);
+    await refreshCloudStatus(true);
+  });
+
+  on("btn-cloud-runpod-validate", "click", async () => {
+    const api_key = $("cloud-runpod-key")?.value?.trim() || "";
+    setFeedback("Validando RunPod API Key...");
+    const res = await fetch("/api/cloud/runpod/validate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key, save: true }),
+    });
+    const data = await res.json();
+    if (!res.ok) return setFeedback(data.error || "API Key de RunPod invalida", true);
+    const bal = data.balance_usd != null ? `$${data.balance_usd}` : "OK";
+    const pods = (data.pods || []).map((p) => `${p.id} (${p.desiredStatus})`).join(", ") || "ninguno";
+    if ($("cloud-runpod-balance")) $("cloud-runpod-balance").textContent = `RunPod conectado · Saldo: ${bal} · Pods: ${pods}`;
+    if (data.pods?.length && $("cloud-runpod-pod") && !$("cloud-runpod-pod").value) {
+      $("cloud-runpod-pod").value = data.pods[0].id;
+    }
+    setFeedback(`RunPod conectado. Saldo: ${bal}`);
+  });
+
+  on("btn-cloud-runpod-start", "click", async () => {
+    const api_key = $("cloud-runpod-key")?.value?.trim() || "";
+    const pod_id = $("cloud-runpod-pod")?.value?.trim() || "";
+    const gpu_type = $("cloud-runpod-gpu")?.value || "NVIDIA GeForce RTX 4090";
+    setFeedback(pod_id ? `Encendiendo Pod ${pod_id}...` : `Creando Pod RunPod (${gpu_type})...`);
+    const res = await fetch("/api/cloud/runpod/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ api_key, pod_id, gpu_type, create_if_missing: !pod_id }),
+    });
+    const data = await res.json();
+    if (!res.ok) return setFeedback(data.error || "No se pudo iniciar Pod RunPod", true);
+    if ($("cloud-runpod-pod") && data.pod_id) $("cloud-runpod-pod").value = data.pod_id;
+    setFeedback(`Pod ${data.pod_id} activo en ${data.comfy_url}`);
+    await refreshCloudStatus(false);
+    startPolling(4000, 30);
+  });
+
+  on("btn-cloud-runpod-stop", "click", async () => {
+    stopPolling();
+    setFeedback("Apagando Pod RunPod...");
+    const res = await fetch("/api/cloud/runpod/stop", { method: "POST" });
+    const data = await res.json();
+    if (!res.ok) return setFeedback(data.error || "No se pudo apagar el Pod", true);
+    setFeedback("Pod RunPod detenido ($0/h GPU) y motor restaurado a Local.");
+    await refreshCloudStatus(false);
+  });
+
+  on("btn-cloud-quick-stop", "click", async () => {
+    const mode = currentStatus?.config?.mode;
+    const endpoint = mode === "runpod" ? "/api/cloud/runpod/stop" : "/api/cloud/stop";
+    stopPolling();
+    await fetch(endpoint, { method: "POST" });
+    await refreshCloudStatus(false);
   });
 
   on("btn-cloud-gcp-save", "click", async () => {
