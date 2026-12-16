@@ -216,7 +216,37 @@ export function initLanguageSelector() {
   });
 }
 
+function initMoreMenu() {
+  const btn = $("btn-topbar-more");
+  const menu = $("topbar-more-menu");
+  if (!btn || !menu) return;
+
+  const close = () => {
+    menu.classList.add("hidden");
+    btn.setAttribute("aria-expanded", "false");
+  };
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const isHidden = menu.classList.toggle("hidden");
+    btn.setAttribute("aria-expanded", isHidden ? "false" : "true");
+  });
+
+  menu.querySelectorAll("#tab-addons, #tab-guide, #btn-social, #btn-universal-reload").forEach((item) => {
+    item.addEventListener("click", () => close());
+  });
+
+  document.addEventListener("click", (e) => {
+    if (!menu.contains(e.target) && !btn.contains(e.target)) close();
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") close();
+  });
+}
+
 export function initHeader() {
+  initMoreMenu();
   const reloadBtn = $("btn-universal-reload");
   if (reloadBtn) {
     reloadBtn.addEventListener("click", () => triggerActiveTabReload());
