@@ -3417,10 +3417,18 @@ html[data-theme="light"] .v3-tip-badge::after {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+  flex-shrink: 0;
+}
+.hub-target-wrap span {
+  white-space: nowrap;
   font-size: 0.82rem;
   color: var(--muted);
 }
-.hub-target-wrap select { min-width: 190px; }
+.hub-target-wrap select {
+  width: auto;
+  min-width: 190px;
+  flex: 0 0 auto;
+}
 .hub-tab-btn {
   flex: 1; padding: 0.45rem 0.6rem; border-radius: 8px;
   border: 1px solid var(--border);
@@ -3432,9 +3440,11 @@ html[data-theme="light"] .v3-tip-badge::after {
   color: var(--text);
   font-weight: 600;
 }
-.hub-search-bar { display: flex; gap: 0.5rem; }
+.hub-search-bar { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.85rem; }
 .hub-search-bar.hidden { display: none; }
-.hub-search-bar input { flex: 1; }
+.hub-search-bar input { flex: 1 1 auto; width: auto; min-width: 0; }
+.hub-search-bar select { flex: 0 0 auto; width: auto; min-width: 135px; }
+.hub-search-bar button { flex: 0 0 auto; white-space: nowrap; }
 #hub-tokens-pane { display: flex; flex-direction: column; gap: 0.85rem; }
 #hub-tokens-pane.hidden { display: none; }
 #hub-tokens-pane > p.hint { margin: 0; }
