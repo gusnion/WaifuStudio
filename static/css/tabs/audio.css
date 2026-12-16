@@ -28,7 +28,7 @@
 }
 
 .audio-emoji-btn:focus-visible {
-  outline: 2px solid var(--primary, #5c7cfa);
+  outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
@@ -52,14 +52,14 @@
 .audio-step > legend {
   font-weight: 700;
   font-size: 0.82rem;
-  color: var(--text-bright, #fff);
+  color: var(--text);
   padding: 0 0.25rem;
 }
 
 .audio-engine-line {
   margin: 0 0 0.6rem;
   font-size: 0.78rem;
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
 }
 
 .audio-engine-line .badge {
@@ -92,8 +92,8 @@
   z-index: 2;
   margin-top: 0.75rem;
   padding: 0.55rem;
-  background: var(--panel-bg, rgba(20, 22, 30, 0.96));
-  border: 1px solid var(--border-color, #333);
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 6px;
   backdrop-filter: blur(6px);
 }
@@ -126,7 +126,7 @@
 .audio-stems-panel > summary {
   cursor: pointer;
   font-weight: 600;
-  color: var(--text-bright, #fff);
+  color: var(--text);
 }
 
 .audio-stems-panel[open] > summary {

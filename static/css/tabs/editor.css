@@ -21,6 +21,16 @@
   color: #86efac;
 }
 
+html[data-theme="light"] .editor-banner {
+  border-left-color: #8a5300;
+  color: #8a5300;
+}
+
+html[data-theme="light"] .editor-banner.ok {
+  border-left-color: #15803d;
+  color: #15803d;
+}
+
 .editor-refs {
   display: flex;
   flex-wrap: wrap;

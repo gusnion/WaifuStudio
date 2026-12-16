@@ -420,3 +420,7 @@ html[data-theme="light"] .timeline-track::-webkit-scrollbar-thumb:hover {
   background: var(--accent) !important;
 }
 
+html[data-theme="light"] button.primary {
+  color: #ffffff;
+}
+

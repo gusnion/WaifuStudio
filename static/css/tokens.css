@@ -65,6 +65,7 @@ html[data-theme="light"] {
   --muted: var(--text-muted);
   --accent: var(--accent-default);
   --accent-2: var(--accent-secondary);
+  --error: #b42318;
 }
 
 html[data-theme="light"] body {

@@ -322,6 +322,26 @@
   color: #86efac;
 }
 
+html[data-theme="light"] .zone-tag.zone-quality {
+  color: #8a5300;
+}
+
+html[data-theme="light"] .zone-tag.zone-safety {
+  color: #b42318;
+}
+
+html[data-theme="light"] .zone-tag.zone-subject {
+  color: #0369a1;
+}
+
+html[data-theme="light"] .zone-tag.zone-character {
+  color: #7e22ce;
+}
+
+html[data-theme="light"] .zone-tag.zone-general {
+  color: #15803d;
+}
+
 .zone-legend {
   display: flex;
   flex-wrap: wrap;

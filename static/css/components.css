@@ -450,7 +450,7 @@ input[type="checkbox"] {
   margin: 0;
   font-size: 0.82rem;
   font-weight: 600;
-  color: var(--text-strong, #f2f3f8);
+  color: var(--text);
   letter-spacing: 0.02em;
 }
 
@@ -496,9 +496,9 @@ input[type="checkbox"] {
 }
 
 .oc-trait-card.selected {
-  background: rgba(180, 80, 255, 0.18);
-  border-color: var(--accent, #b450ff);
-  box-shadow: 0 0 6px rgba(180, 80, 255, 0.25);
+  background: color-mix(in srgb, var(--accent) 16%, var(--panel));
+  border-color: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 25%, transparent);
 }
 
 .oc-trait-check {
@@ -539,7 +539,7 @@ input[type="checkbox"] {
 }
 
 .oc-trait-card.selected .oc-trait-label {
-  color: #fff;
+  color: var(--text);
   font-weight: 600;
 }
 
@@ -751,7 +751,7 @@ input[type="checkbox"] {
   min-width: 9rem;
   margin-top: 0.2rem;
   padding: 0.35rem;
-  background: var(--panel-1);
+  background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
 }
@@ -1923,7 +1923,10 @@ input[type="checkbox"] {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 0.5rem;
-  background: #0e0f13;
+  background: var(--bg);
+}
+html[data-theme="light"] .custom-tags-list {
+  background: var(--panel-2);
 }
 
 .custom-tag-item {
@@ -2336,7 +2339,7 @@ input[type="checkbox"] {
 }
 
 .audio-notice-card p {
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
   font-size: 0.9rem;
   line-height: 1.6;
   margin: 0 0 1.25rem 0;
@@ -2354,13 +2357,19 @@ input[type="checkbox"] {
   color: #eab308;
   border: 1px solid rgba(234, 179, 8, 0.3);
 }
+html[data-theme="light"] .audio-notice-badge,
+html[data-theme="light"] .audio-notice-card .audio-notice-badge {
+  color: #8a5300;
+  background: rgba(138, 83, 0, 0.12);
+  border-color: rgba(138, 83, 0, 0.35);
+}
 
 .social-empty-panel {
   margin: 3rem auto;
   text-align: center;
   max-width: 500px;
   padding: 2rem;
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
 }
 
 .social-empty-panel h2 {
@@ -2436,7 +2445,7 @@ input[type="checkbox"] {
 }
 
 .social-card p {
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
   font-size: 0.88rem;
   margin: 0;
   line-height: 1.45;
@@ -2465,18 +2474,18 @@ input[type="checkbox"] {
 }
 
 .social-links-list li a:hover {
-  border-color: var(--accent, #6366f1);
-  background: rgba(99, 102, 241, 0.08);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 
 .social-links-list li a strong {
   font-size: 0.92rem;
-  color: var(--accent-text, #a5b4fc);
+  color: var(--accent);
 }
 
 .social-links-list li a span {
   font-size: 0.78rem;
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
   word-break: break-all;
 }
 
@@ -2499,12 +2508,12 @@ input[type="checkbox"] {
 .social-credit-meta span {
   display: block;
   font-size: 0.8rem;
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
 }
 
 .social-sublink {
   font-size: 0.78rem;
-  color: var(--accent, #6366f1);
+  color: var(--accent);
   text-decoration: none;
   display: inline-block;
   align-self: flex-start;
@@ -2522,24 +2531,24 @@ input[type="checkbox"] {
 
 .social-license-box a {
   font-size: 0.82rem;
-  color: var(--text-muted, #8e90a6);
+  color: var(--muted);
   text-decoration: none;
 }
 
 .social-license-box a:hover {
-  color: var(--accent-text, #a5b4fc);
+  color: var(--accent);
   text-decoration: underline;
 }
 
 .social-card-highlight {
-  background: linear-gradient(180deg, var(--panel, #181920) 0%, rgba(99, 102, 241, 0.05) 100%);
-  border: 1px solid var(--border-accent, rgba(99, 102, 241, 0.3));
+  background: linear-gradient(180deg, var(--panel) 0%, color-mix(in srgb, var(--accent) 8%, transparent) 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border));
 }
 
 .social-courtesy-quote {
   margin: 0;
   padding: 0.85rem 1.1rem;
-  border-left: 3px solid var(--accent, #6366f1);
+  border-left: 3px solid var(--accent);
   background: var(--panel-2, #1f212a);
   border-radius: 0 6px 6px 0;
   font-style: italic;
@@ -3799,6 +3808,9 @@ html[data-theme="light"] .hub-fit.fit-unknown { background: rgba(75, 82, 101, 0.
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
+}
+#panel-addons .v3-step-card {
+  background: var(--panel);
 }
 #panel-addons .v3-file-input {
   width: 100%;

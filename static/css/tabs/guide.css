@@ -12,7 +12,7 @@
   flex-direction: column;
   gap: 24px;
   box-sizing: border-box;
-  color: #eee;
+  color: var(--text);
 }
 
 #panel-guide[hidden] {
@@ -192,6 +192,7 @@
   padding: 8px 12px;
   border: 1px solid #2e2e3e;
   text-align: left;
+  color: var(--text);
 }
 
 .guide-table th {
@@ -204,6 +205,7 @@
   border-radius: 6px;
   overflow: hidden;
   margin-top: 6px;
+  color: var(--text);
 }
 
 .guide-acc-header {
