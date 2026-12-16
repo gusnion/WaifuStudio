@@ -57,6 +57,7 @@ from app.routes.cloud import router as cloud_router
 from app.routes.model_hub import router as model_hub_router
 from app.routes.timeline import router as timeline_router
 from app.routes.addons import router as addons_router
+from app.routes.updater import router as updater_router
 from app.routes.prompt import _ensure_vision_server, _get_manager, _manager, _manager_llm, router as prompt_router
 from app.audio import router as audio_router, run_audio_generation
 
@@ -215,6 +216,7 @@ def create_app(
     app.include_router(audio_router)
     app.include_router(cloud_router)
     app.include_router(model_hub_router)
+    app.include_router(updater_router)
 
     @app.exception_handler(EngineError)
     async def _engine_error(_request: Request, exc: EngineError) -> JSONResponse:

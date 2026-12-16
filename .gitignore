@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .venv/
 .venv-linux/
+.venv-macos/
 ComfyUI/
 python/
 cache/

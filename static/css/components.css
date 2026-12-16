@@ -4046,6 +4046,14 @@ html[data-theme="light"] .topbar-more-menu {
   background: var(--border);
   margin: 0.25rem 0;
 }
+.topbar-menu-status {
+  font-size: 0.74rem;
+  color: var(--muted);
+  padding: 0.2rem 0.65rem 0.35rem;
+  line-height: 1.35;
+}
+.topbar-menu-status.is-error { color: var(--error); }
+.topbar-menu-status.hidden { display: none; }
 .topbar-menu-lang { width: 100%; }
 .topbar-menu-lang .language-dropdown {
   position: static;

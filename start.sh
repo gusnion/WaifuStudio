@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PY="$ROOT/.venv-linux/bin/python"
-if [ ! -x "$PY" ]; then
-  PY="$ROOT/.venv/bin/python"
-fi
-if [ ! -x "$PY" ]; then
-  echo "ERROR: No se encontro entorno Python Linux (.venv-linux o .venv)." >&2
+PY=""
+for cand in "$ROOT/.venv-linux/bin/python" "$ROOT/.venv-macos/bin/python" "$ROOT/.venv/bin/python"; do
+  if [ -x "$cand" ]; then
+    PY="$cand"
+    break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "ERROR: No se encontro entorno Python (.venv-linux, .venv-macos o .venv)." >&2
   exit 1
 fi
 PORT="${WAIFU_APP_PORT:-8765}"

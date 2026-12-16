@@ -245,8 +245,88 @@ function initMoreMenu() {
   });
 }
 
+function initUpdateChecker() {
+  const btn = $("btn-check-update");
+  const statusEl = $("update-menu-status");
+  if (!btn || btn.dataset.updateBound === "1") return;
+  btn.dataset.updateBound = "1";
+
+  let stage = "idle";
+  let pendingZipUrl = "";
+
+  const setUpdateStatus = (text, isError = false) => {
+    if (!statusEl) return;
+    statusEl.textContent = text || "";
+    statusEl.classList.toggle("hidden", !text);
+    statusEl.classList.toggle("is-error", Boolean(isError));
+  };
+
+  btn.addEventListener("click", async (e) => {
+    e.stopPropagation();
+    if (stage === "updating") return;
+
+    if (stage === "available") {
+      stage = "updating";
+      btn.disabled = true;
+      btn.textContent = "Actualizando…";
+      setUpdateStatus("Creando respaldo de data/ y descargando…");
+      try {
+        const res = await fetch("/api/update/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ zipball_url: pendingZipUrl }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          stage = "available";
+          btn.disabled = false;
+          btn.textContent = "Reintentar actualización";
+          setUpdateStatus(data.error || "No se pudo aplicar la actualización", true);
+          return;
+        }
+        stage = "done";
+        btn.disabled = false;
+        btn.textContent = "Actualización aplicada ✓";
+        setUpdateStatus(data.message || "Actualización lista. Reinicia WaifuStudio para aplicar.");
+      } catch (err) {
+        stage = "available";
+        btn.disabled = false;
+        btn.textContent = "Reintentar actualización";
+        setUpdateStatus(err?.message || "Error de red al actualizar", true);
+      }
+      return;
+    }
+
+    btn.disabled = true;
+    setUpdateStatus("Comprobando versión en GitHub…");
+    try {
+      const res = await fetch("/api/update/check", { cache: "no-store" });
+      const data = await res.json().catch(() => ({}));
+      btn.disabled = false;
+      if (!res.ok || !data.ok) {
+        setUpdateStatus(data.error || "No se pudo comprobar actualizaciones", true);
+        return;
+      }
+      if (data.update_available) {
+        stage = "available";
+        pendingZipUrl = data.zipball_url || "";
+        btn.textContent = `Instalar actualización (${data.latest})`;
+        setUpdateStatus(`Nueva versión ${data.latest} disponible (actual: v${data.current}). Clic para instalar con respaldo automático.`);
+      } else {
+        stage = "idle";
+        btn.textContent = "Buscar actualizaciones";
+        setUpdateStatus(`Al día (v${data.current})`);
+      }
+    } catch (err) {
+      btn.disabled = false;
+      setUpdateStatus(err?.message || "Error comprobando actualizaciones", true);
+    }
+  });
+}
+
 export function initHeader() {
   initMoreMenu();
+  initUpdateChecker();
   const reloadBtn = $("btn-universal-reload");
   if (reloadBtn) {
     reloadBtn.addEventListener("click", () => triggerActiveTabReload());
