@@ -16,8 +16,16 @@ RunFn = Callable[[list[str]], subprocess.CompletedProcess]
 PopenFn = Callable[[list[str]], Any]
 
 _SAFE_ID = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$")
-_VALID_MODES = ("local", "gcp", "remote")
+_VALID_MODES = ("local", "gcp", "runpod", "remote")
 _VALID_PROVISIONING = ("SPOT", "STANDARD")
+_AUTO_GCP_ZONES = (
+    "us-east4-a",
+    "us-east4-c",
+    "us-central1-a",
+    "us-central1-b",
+    "us-west1-a",
+    "us-east1-b",
+)
 
 # Tarifas orientativas USD/hora para NVIDIA L4 24 GB en GCP (us-central1)
 _HOURLY_RATES_USD = {
@@ -44,11 +52,17 @@ class CloudConfig:
     local_port: int = 8288
     remote_port: int = 8188
     idle_shutdown_min: int = 20
+    runpod_api_key: str = ""
+    runpod_pod_id: str = ""
+    runpod_gpu_type: str = "NVIDIA GeForce RTX 4090"
+    wizard_completed: bool = False
 
     def to_public_dict(self) -> dict[str, Any]:
         data = asdict(self)
         data["has_remote_auth"] = bool(self.remote_auth)
         data["remote_auth"] = ""
+        data["has_runpod_key"] = bool(self.runpod_api_key)
+        data["runpod_api_key"] = ""
         return data
 
 
@@ -127,8 +141,10 @@ class CloudManager:
                     val = int(val)
                     if val <= 0:
                         raise ValueError(f"{key} debe ser > 0")
-                elif key in ("remote_url", "remote_auth"):
+                elif key in ("remote_url", "remote_auth", "runpod_api_key", "runpod_pod_id", "runpod_gpu_type"):
                     val = str(val).strip()
+                elif key == "wizard_completed":
+                    val = bool(val)
                 cur[key] = val
         self.config = CloudConfig(**cur)
         self.data_dir.mkdir(parents=True, exist_ok=True)
@@ -184,6 +200,79 @@ class CloudManager:
             "ok": True,
             "message": "Se abrio el inicio de sesion de Google Cloud en tu navegador. Al completar, vuelve y pulsa Guardar/Encender.",
         }
+
+    def check_quota(self) -> dict[str, Any]:
+        gcloud = self.gcloud_path()
+        cfg = self.config
+        quota_url = (
+            f"https://console.cloud.google.com/iam-admin/quotas?project={cfg.project_id}"
+            if cfg.project_id
+            else "https://console.cloud.google.com/iam-admin/quotas"
+        )
+        if not gcloud:
+            return {"ok": False, "gcloud_installed": False, "global_gpu_limit": 0, "quota_url": quota_url, "error": "gcloud CLI no instalado"}
+        if not cfg.project_id:
+            return {"ok": False, "gcloud_installed": True, "global_gpu_limit": 0, "quota_url": quota_url, "error": "Configura tu Proyecto GCP"}
+        proc = self._run([gcloud, "compute", "project-info", "describe", f"--project={cfg.project_id}", "--format=json"])
+        if proc.returncode != 0:
+            err = (proc.stderr or proc.stdout or "").strip()[:260]
+            return {"ok": False, "gcloud_installed": True, "global_gpu_limit": 0, "quota_url": quota_url, "error": err}
+        try:
+            data = json.loads(proc.stdout or "{}")
+        except ValueError:
+            return {"ok": False, "gcloud_installed": True, "global_gpu_limit": 0, "quota_url": quota_url, "error": "JSON invalido"}
+        limit = 0
+        for q in data.get("quotas") or []:
+            if isinstance(q, dict) and q.get("metric") == "GPUS_ALL_REGIONS":
+                limit = int(float(q.get("limit") or 0))
+                break
+        return {
+            "ok": True,
+            "gcloud_installed": True,
+            "global_gpu_limit": limit,
+            "l4_ready": limit >= 1,
+            "quota_url": quota_url,
+        }
+
+    def create_vm_auto_zone(self, script_dir: Path) -> dict[str, Any]:
+        gcloud = self.gcloud_path()
+        if not gcloud:
+            raise RuntimeError("gcloud CLI no encontrado")
+        cfg = self.config
+        if not cfg.project_id:
+            raise RuntimeError("Configura tu Proyecto GCP antes de crear la VM")
+        startup_path = script_dir / "startup_vm.sh"
+        if not startup_path.is_file():
+            raise RuntimeError(f"No se encontro {startup_path}")
+
+        zones_to_try = [cfg.zone] + [z for z in _AUTO_GCP_ZONES if z != cfg.zone]
+        last_err = ""
+        for zone in zones_to_try:
+            cmd = [
+                gcloud, "compute", "instances", "create", cfg.instance_name,
+                f"--project={cfg.project_id}",
+                f"--zone={zone}",
+                f"--machine-type={cfg.machine_type}",
+                "--maintenance-policy=TERMINATE",
+                "--image-family=common-cu129-ubuntu-2404-nvidia-580",
+                "--image-project=deeplearning-platform-release",
+                f"--boot-disk-size={cfg.disk_gb}GB",
+                "--boot-disk-type=pd-balanced",
+                f"--metadata=install-nvidia-driver=True,waifu-idle-min={cfg.idle_shutdown_min}",
+                f"--metadata-from-file=startup-script={startup_path}",
+                "--scopes=cloud-platform",
+                "--quiet",
+            ]
+            if cfg.provisioning_model == "SPOT":
+                cmd.extend(["--provisioning-model=SPOT", "--instance-termination-action=STOP"])
+            proc = self._run(cmd)
+            if proc.returncode == 0:
+                self.save({"zone": zone})
+                return {"ok": True, "zone": zone, "instance_name": cfg.instance_name, "machine_type": cfg.machine_type}
+            last_err = (proc.stderr or proc.stdout or "").strip()
+            if "ZONE_RESOURCE_POOL_EXHAUSTED" not in last_err and "does not exist in zone" not in last_err:
+                break
+        raise RuntimeError(f"No se pudo crear VM en ninguna zona: {last_err[:280]}")
 
     def vm_status(self) -> dict[str, Any]:
         gcloud = self.gcloud_path()

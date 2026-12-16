@@ -8,7 +8,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.cloud_gcp import CloudManager, extract_gpu_summary
-from app.config import DEFAULT_COMFY_URL
+from app.cloud_runpod import (
+    DEFAULT_RUNPOD_GPU,
+    RUNPOD_REFERRAL_URL,
+    VAST_REFERRAL_URL,
+    RunPodClient,
+    runpod_proxy_url,
+)
+from app.config import APP_ROOT, DEFAULT_COMFY_URL
 from app.engine import ComfyEngine
 
 router = APIRouter()
@@ -113,6 +120,127 @@ async def api_cloud_stop(request: Request):
     eng = getattr(request.app.state, "engine", None)
     local_url = str(getattr(request.app.state.config, "comfy_url", DEFAULT_COMFY_URL))
     return await asyncio.to_thread(mgr.stop_vm_and_tunnel, eng, local_url)
+
+
+@router.get("/api/cloud/referrals")
+async def api_cloud_referrals() -> dict:
+    return {
+        "ok": True,
+        "providers": {
+            "gcp": {
+                "name": "Google Cloud (NVIDIA L4 24 GB)",
+                "signup_url": "https://console.cloud.google.com/",
+                "referral": False,
+                "note": "Ideal si tienes creditos de Google Cloud / Google AI Ultra.",
+            },
+            "runpod": {
+                "name": "RunPod (RTX 4090 / L40S 24-48 GB)",
+                "signup_url": RUNPOD_REFERRAL_URL,
+                "referral": True,
+                "note": "Enlace de apoyo: te da bono de $5-$500 al cargar $10 y te cuesta exactamente lo mismo.",
+            },
+            "vast": {
+                "name": "Vast.ai (Marketplace GPU economico)",
+                "signup_url": VAST_REFERRAL_URL,
+                "referral": True,
+                "note": "Enlace de apoyo: te cuesta exactamente lo mismo y ayuda a mantener WaifuStudio gratis.",
+            },
+        },
+    }
+
+
+@router.get("/api/cloud/gcp/quota")
+async def api_cloud_gcp_quota(request: Request):
+    mgr = _manager(request)
+    return await asyncio.to_thread(mgr.check_quota)
+
+
+@router.post("/api/cloud/gcp/create")
+async def api_cloud_gcp_create(request: Request):
+    mgr = _manager(request)
+    try:
+        return await asyncio.to_thread(mgr.create_vm_auto_zone, APP_ROOT / "cloud" / "gcp")
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+
+
+@router.post("/api/cloud/runpod/validate")
+async def api_cloud_runpod_validate(request: Request):
+    mgr = _manager(request)
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    api_key = str((payload or {}).get("api_key") or mgr.config.runpod_api_key or "").strip()
+    if not api_key:
+        return JSONResponse(status_code=400, content={"error": "Ingresa tu RunPod API Key"})
+    try:
+        client = RunPodClient(api_key)
+        res = await asyncio.to_thread(client.validate)
+    except Exception as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+    if (payload or {}).get("save", True):
+        mgr.save({"runpod_api_key": api_key})
+    return res
+
+
+@router.post("/api/cloud/runpod/start")
+async def api_cloud_runpod_start(request: Request):
+    mgr = _manager(request)
+    eng = getattr(request.app.state, "engine", None)
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    api_key = str((payload or {}).get("api_key") or mgr.config.runpod_api_key or "").strip()
+    pod_id = str((payload or {}).get("pod_id") or mgr.config.runpod_pod_id or "").strip()
+    gpu_type = str((payload or {}).get("gpu_type") or mgr.config.runpod_gpu_type or DEFAULT_RUNPOD_GPU).strip()
+    create_if_missing = bool((payload or {}).get("create_if_missing", False))
+    if not api_key:
+        return JSONResponse(status_code=400, content={"error": "Configura tu RunPod API Key primero"})
+    try:
+        client = RunPodClient(api_key)
+        if pod_id:
+            res = await asyncio.to_thread(client.start_pod, pod_id)
+        elif create_if_missing:
+            res = await asyncio.to_thread(client.create_pod, gpu_type=gpu_type)
+            pod_id = res["pod_id"]
+        else:
+            return JSONResponse(status_code=400, content={"error": "Selecciona un Pod existente o activa crear nuevo Pod"})
+    except Exception as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+    proxy = res.get("proxy_url") or runpod_proxy_url(pod_id)
+    mgr.save({"mode": "runpod", "runpod_api_key": api_key, "runpod_pod_id": pod_id, "runpod_gpu_type": gpu_type})
+    if eng is not None and hasattr(eng, "reconfigure"):
+        eng.reconfigure(proxy, is_remote=True)
+    return {"ok": True, "mode": "runpod", "pod_id": pod_id, "comfy_url": proxy}
+
+
+@router.post("/api/cloud/runpod/stop")
+async def api_cloud_runpod_stop(request: Request):
+    mgr = _manager(request)
+    eng = getattr(request.app.state, "engine", None)
+    local_url = str(getattr(request.app.state.config, "comfy_url", DEFAULT_COMFY_URL))
+    api_key = mgr.config.runpod_api_key
+    pod_id = mgr.config.runpod_pod_id
+    if not api_key or not pod_id:
+        return JSONResponse(status_code=400, content={"error": "No hay Pod RunPod configurado"})
+    try:
+        client = RunPodClient(api_key)
+        await asyncio.to_thread(client.stop_pod, pod_id)
+    except Exception as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+    mgr.save({"mode": "local"})
+    if eng is not None and hasattr(eng, "reconfigure"):
+        eng.reconfigure(local_url, is_remote=False)
+    return {"ok": True, "mode": "local", "pod_stopped": True, "comfy_url": local_url}
+
+
+@router.post("/api/cloud/wizard/complete")
+async def api_cloud_wizard_complete(request: Request):
+    mgr = _manager(request)
+    mgr.save({"wizard_completed": True})
+    return {"ok": True, "wizard_completed": True}
 
 
 @router.post("/api/cloud/probe")
