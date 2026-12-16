@@ -2424,10 +2424,12 @@
     <div class="modal-box cloud-gpu-modal-content">
       <div class="modal-header">
         <h2 id="cloud-gpu-modal-title">Motor GPU (Local / Mi Nube Privada)</h2>
-        <button id="btn-open-cloud-wizard" type="button" class="topbar-btn">Asistente</button>
-        <button id="btn-cloud-gpu-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
+        <div class="v3-modal-header-actions">
+          <button id="btn-open-cloud-wizard" type="button" class="topbar-btn">Asistente</button>
+          <button id="btn-cloud-gpu-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
+        </div>
       </div>
-      <div class="modal-body cloud-gpu-body">
+      <div class="modal-body cloud-gpu-body v3-modal-body">
         <div id="cloud-gpu-summary" class="cloud-gpu-summary">Consultando estado del motor...</div>
         <div class="cloud-mode-tabs" role="tablist">
           <button type="button" class="cloud-mode-btn" data-cloud-mode="local">Local</button>
@@ -2437,91 +2439,127 @@
         </div>
 
         <div id="cloud-pane-local" class="cloud-pane">
-          <p class="hint">Usa el ComfyUI local en tu PC (<code>127.0.0.1:8288</code>). Tus modelos, galeria y datos no salen de tu equipo.</p>
-          <button id="btn-cloud-use-local" type="button" class="primary">Usar GPU Local</button>
+          <div class="v3-step-card">
+            <div class="v3-step-title">1. MOTOR LOCAL</div>
+            <p class="hint">Usa el ComfyUI local en tu PC (<code>127.0.0.1:8288</code>). Tus modelos, galeria y datos no salen de tu equipo.</p>
+            <div class="cloud-actions-row">
+              <button id="btn-cloud-use-local" type="button" class="primary">Usar GPU Local</button>
+            </div>
+          </div>
         </div>
 
         <div id="cloud-pane-gcp" class="cloud-pane hidden">
-          <div class="cloud-auth-row">
-            <span id="cloud-gcp-account" class="hint">Cuenta GCP: verificando...</span>
-            <button id="btn-cloud-gcp-auth" type="button">Conectar cuenta Google Cloud</button>
+          <div class="v3-step-card">
+            <div class="v3-step-title">1. CONECTAR CUENTA GOOGLE CLOUD</div>
+            <div class="cloud-auth-row">
+              <span id="cloud-gcp-account" class="hint">Cuenta GCP: verificando...</span>
+              <div class="cloud-actions-row">
+                <button id="btn-cloud-gcp-auth" type="button">Conectar cuenta Google Cloud</button>
+                <button id="btn-cloud-gcp-quota" type="button">Comprobar cuota</button>
+              </div>
+            </div>
           </div>
-          <div class="cloud-modal-grid">
-            <label>Proyecto GCP <input id="cloud-gcp-project" type="text" value="" placeholder="tu-proyecto-gcp"></label>
-            <label>Zona <input id="cloud-gcp-zone" type="text" value="us-east4-a"></label>
-            <label>Instancia VM <input id="cloud-gcp-instance" type="text" value="waifu-gpu-l4"></label>
-            <label>Maquina
-              <select id="cloud-gcp-machine">
-                <option value="g2-standard-12">g2-standard-12 (L4 24GB · 48GB RAM · Minimax H3)</option>
-                <option value="g2-standard-8">g2-standard-8 (L4 24GB · 32GB RAM)</option>
-                <option value="g2-standard-4">g2-standard-4 (L4 24GB · 16GB RAM)</option>
-              </select>
-            </label>
-            <label>Aprovisionamiento
-              <select id="cloud-gcp-prov">
-                <option value="SPOT">SPOT (~60-70% mas barato)</option>
-                <option value="STANDARD">STANDARD (sin interrupciones)</option>
-              </select>
-            </label>
-            <label>Auto-apagado (min) <input id="cloud-gcp-idle" type="number" min="5" max="240" value="20"></label>
-          </div>
-          <div class="cloud-actions-row">
-            <button id="btn-cloud-gcp-quota" type="button">Comprobar cuota</button>
-            <button id="btn-cloud-gcp-create" type="button">Crear VM auto-zona</button>
-            <button id="btn-cloud-gcp-save" type="button">Guardar</button>
-            <button id="btn-cloud-gcp-start" type="button" class="primary">Encender GPU Nube</button>
-            <button id="btn-cloud-gcp-stop" type="button" class="danger">Apagar GPU ($0/h)</button>
+
+          <div class="v3-step-card">
+            <div class="v3-step-title">2. TU TARJETA GPU (NVIDIA L4 24 GB)</div>
+            <div class="cloud-actions-row v3-primary-actions">
+              <button id="btn-cloud-gcp-start" type="button" class="primary v3-btn-lg">Encender GPU Nube</button>
+              <button id="btn-cloud-gcp-stop" type="button" class="danger v3-btn-lg">Apagar GPU · $0/h</button>
+              <button id="btn-cloud-gcp-create" type="button">Crear VM</button>
+            </div>
+            <details class="v3-advanced">
+              <summary>Configuración avanzada (Proyecto, Zona, Máquina, Auto-apagado)</summary>
+              <div class="cloud-modal-grid">
+                <label>Proyecto GCP <input id="cloud-gcp-project" type="text" value="" placeholder="tu-proyecto-gcp"></label>
+                <label>Zona <input id="cloud-gcp-zone" type="text" value="us-east4-a"></label>
+                <label>Instancia VM <input id="cloud-gcp-instance" type="text" value="waifu-gpu-l4"></label>
+                <label>Maquina
+                  <select id="cloud-gcp-machine">
+                    <option value="g2-standard-12">g2-standard-12 (L4 24GB · 48GB RAM · Minimax H3)</option>
+                    <option value="g2-standard-8">g2-standard-8 (L4 24GB · 32GB RAM)</option>
+                    <option value="g2-standard-4">g2-standard-4 (L4 24GB · 16GB RAM)</option>
+                  </select>
+                </label>
+                <label>Aprovisionamiento
+                  <select id="cloud-gcp-prov">
+                    <option value="SPOT">SPOT (~60-70% mas barato)</option>
+                    <option value="STANDARD">STANDARD (sin interrupciones)</option>
+                  </select>
+                </label>
+                <label>Auto-apagado (min) <input id="cloud-gcp-idle" type="number" min="5" max="240" value="20"></label>
+              </div>
+              <div class="cloud-actions-row">
+                <button id="btn-cloud-gcp-save" type="button">Guardar configuracion</button>
+              </div>
+            </details>
           </div>
         </div>
 
         <div id="cloud-pane-runpod" class="cloud-pane hidden">
-          <div class="cloud-auth-row">
-            <span id="cloud-runpod-balance" class="hint">RunPod: pega tu API Key (guardada solo en local)</span>
-            <a href="https://runpod.io?ref=uej2wj1l" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear cuenta RunPod (bono $5-$500)</a>
+          <div class="v3-step-card">
+            <div class="v3-step-title">1. CUENTA Y API KEY</div>
+            <div class="cloud-auth-row">
+              <span id="cloud-runpod-balance" class="hint">RunPod: pega tu API Key (guardada solo en local)</span>
+              <a href="https://runpod.io?ref=uej2wj1l" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear cuenta RunPod (bono $5-$500)</a>
+            </div>
+            <p class="hint">Enlace de apoyo transparente: te cuesta exactamente lo mismo y recibes bono al cargar $10.</p>
+            <div class="cloud-modal-grid">
+              <label class="cloud-full">RunPod API Key
+                <input id="cloud-runpod-key" type="password" placeholder="rpa_... (Read &amp; Write)">
+              </label>
+            </div>
+            <div class="cloud-actions-row">
+              <button id="btn-cloud-runpod-validate" type="button">Validar API Key</button>
+            </div>
           </div>
-          <p class="hint">Enlace de apoyo transparente: te cuesta exactamente lo mismo y recibes bono al cargar $10.</p>
-          <div class="cloud-modal-grid">
-            <label class="cloud-full">RunPod API Key
-              <input id="cloud-runpod-key" type="password" placeholder="rpa_... (Read &amp; Write)">
-            </label>
-            <label>Pod ID (vacio = crear nuevo)
-              <input id="cloud-runpod-pod" type="text" placeholder="ej. abc123xyz">
-            </label>
-            <label>GPU
-              <select id="cloud-runpod-gpu">
-                <option value="NVIDIA GeForce RTX 4090">RTX 4090 (24 GB VRAM · ~$0.34-$0.59/h)</option>
-                <option value="NVIDIA L40S">L40S (48 GB VRAM · Minimax H3)</option>
-                <option value="NVIDIA RTX A5000">RTX A5000 (24 GB VRAM)</option>
-              </select>
-            </label>
-          </div>
-          <div class="cloud-actions-row">
-            <button id="btn-cloud-runpod-validate" type="button">Validar API Key</button>
-            <button id="btn-cloud-runpod-start" type="button" class="primary">Encender / Crear Pod</button>
-            <button id="btn-cloud-runpod-stop" type="button" class="danger">Apagar Pod ($0/h)</button>
+
+          <div class="v3-step-card">
+            <div class="v3-step-title">2. CONTROL DE POD</div>
+            <div class="cloud-actions-row v3-primary-actions">
+              <button id="btn-cloud-runpod-start" type="button" class="primary v3-btn-lg">Encender / Crear Pod</button>
+              <button id="btn-cloud-runpod-stop" type="button" class="danger v3-btn-lg">Apagar Pod ($0/h)</button>
+            </div>
+            <details class="v3-advanced">
+              <summary>Opciones de Pod (ID / GPU)</summary>
+              <div class="cloud-modal-grid">
+                <label>Pod ID (vacio = crear nuevo)
+                  <input id="cloud-runpod-pod" type="text" placeholder="ej. abc123xyz">
+                </label>
+                <label>GPU
+                  <select id="cloud-runpod-gpu">
+                    <option value="NVIDIA GeForce RTX 4090">RTX 4090 (24 GB VRAM · ~$0.34-$0.59/h)</option>
+                    <option value="NVIDIA L40S">L40S (48 GB VRAM · Minimax H3)</option>
+                    <option value="NVIDIA RTX A5000">RTX A5000 (24 GB VRAM)</option>
+                  </select>
+                </label>
+              </div>
+            </details>
           </div>
         </div>
 
         <div id="cloud-pane-remote" class="cloud-pane hidden">
-          <div class="cloud-auth-row">
-            <span class="hint">Compatible con Vast.ai, Colab o cualquier PC con ComfyUI en red.</span>
-            <a href="https://cloud.vast.ai/?ref_id=919189" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear cuenta Vast.ai</a>
-          </div>
-          <div class="cloud-modal-grid">
-            <label class="cloud-full">URL ComfyUI remota
-              <input id="cloud-remote-url" type="url" placeholder="https://pod-8188.proxy.runpod.net">
-            </label>
-            <label class="cloud-full">Header Authorization (opcional)
-              <input id="cloud-remote-auth" type="password" placeholder="Bearer ...">
-            </label>
-          </div>
-          <div class="cloud-actions-row">
-            <button id="btn-cloud-remote-probe" type="button">Probar conexion</button>
-            <button id="btn-cloud-remote-apply" type="button" class="primary">Activar Engine Remoto</button>
+          <div class="v3-step-card">
+            <div class="v3-step-title">1. SERVIDOR COMFYUI REMOTO</div>
+            <div class="cloud-auth-row">
+              <span class="hint">Compatible con Vast.ai, Colab o cualquier PC con ComfyUI en red.</span>
+              <a href="https://cloud.vast.ai/?ref_id=919189" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear cuenta Vast.ai</a>
+            </div>
+            <div class="cloud-modal-grid">
+              <label class="cloud-full">URL ComfyUI remota
+                <input id="cloud-remote-url" type="url" placeholder="https://pod-8188.proxy.runpod.net">
+              </label>
+              <label class="cloud-full">Header Authorization (opcional)
+                <input id="cloud-remote-auth" type="password" placeholder="Bearer ...">
+              </label>
+            </div>
+            <div class="cloud-actions-row">
+              <button id="btn-cloud-remote-probe" type="button">Probar conexion</button>
+              <button id="btn-cloud-remote-apply" type="button" class="primary">Activar Engine Remoto</button>
+            </div>
           </div>
         </div>
 
-        <div id="cloud-gpu-feedback" class="hint" role="status" aria-live="polite"></div>
+        <div id="cloud-gpu-feedback" class="hint v3-feedback" role="status" aria-live="polite"></div>
       </div>
     </div>
   </div>
@@ -2560,10 +2598,13 @@
     <div class="modal-box model-hub-modal-box">
       <div class="modal-header">
         <h2 id="model-hub-title">Model Hub (HuggingFace + Civitai)</h2>
-        <span id="hub-hw-badge" class="hint">Detectando GPU...</span>
         <button id="btn-model-hub-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
       </div>
-      <div class="modal-body">
+      <div class="modal-body v3-modal-body">
+        <div class="hub-toolbar">
+          <span id="hub-hw-badge" class="hint">Detectando GPU...</span>
+          <label class="hub-target-wrap"><span>Instalar en:</span><select id="hub-install-target"><option value="auto">Automático (GPU activa)</option><option value="local">Mi PC (Local)</option><option value="gcp">Mi Nube (GCP)</option></select></label>
+        </div>
         <div class="cloud-mode-tabs">
           <button type="button" class="hub-tab-btn active" data-hub-tab="featured">Destacados (1 clic)</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="civitai">Civitai</button>
@@ -2582,13 +2623,29 @@
 
         <div id="hub-tokens-pane" class="hidden">
           <p class="hint">Tus tokens se guardan <strong>unicamente en local</strong> (<code>data/hub_config.json</code>, nunca en Git). Opcionales, pero recomendados para descargas rapidas y modelos Civitai.</p>
-          <div class="cloud-modal-grid">
-            <label class="cloud-full">HuggingFace Token (Read)
-              <input id="hub-hf-token" type="password" placeholder="hf_...">
-            </label>
-            <label class="cloud-full">Civitai API Key
-              <input id="hub-civitai-key" type="password" placeholder="API key de civitai.com/user/account">
-            </label>
+          <div class="v3-step-card">
+            <div class="v3-step-title">1. HUGGINGFACE (OPCIONAL)</div>
+            <div class="cloud-auth-row">
+              <span class="hint">Necesario solo para repositorios privados o con licencia previa.</span>
+              <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear token HF</a>
+            </div>
+            <div class="cloud-modal-grid">
+              <label class="cloud-full">HuggingFace Token (Read)
+                <input id="hub-hf-token" type="password" placeholder="hf_...">
+              </label>
+            </div>
+          </div>
+          <div class="v3-step-card">
+            <div class="v3-step-title">2. CIVITAI (MODELOS ANIME Y LORAS)</div>
+            <div class="cloud-auth-row">
+              <span class="hint">Recomendado para descargas sin limites desde Civitai.</span>
+              <a href="https://civitai.com/user/account" target="_blank" rel="noopener noreferrer" class="topbar-btn">Obtener API Key</a>
+            </div>
+            <div class="cloud-modal-grid">
+              <label class="cloud-full">Civitai API Key
+                <input id="hub-civitai-key" type="password" placeholder="API key de civitai.com/user/account">
+              </label>
+            </div>
           </div>
           <div class="cloud-actions-row">
             <button id="btn-hub-save-tokens" type="button" class="primary">Guardar tokens en local</button>

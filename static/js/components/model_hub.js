@@ -80,6 +80,28 @@ async function triggerInstall(payload) {
   startJobsPoll();
 }
 
+function getInstallTarget() {
+  return $("hub-install-target")?.value || "auto";
+}
+
+function familyCode(item) {
+  const raw = String(item?.family || item?.base_model || "").toLowerCase();
+  if (raw.includes("anima")) return "ANIMA";
+  if (raw.includes("h3") || raw.includes("minimax")) return "H3";
+  if (raw.includes("wan")) return "WAN";
+  if (raw.includes("upscal")) return "UPSCALER";
+  if (raw.includes("illustrious") || raw.includes("pony") || raw.includes("noob") || raw.includes("sdxl")) return "SDXL";
+  return raw ? raw.toUpperCase().slice(0, 8) : "SDXL";
+}
+
+function renderThumb(item) {
+  const code = familyCode(item);
+  if (item?.thumbnail) {
+    return `<div class="hub-card-thumb"><img src="${esc(item.thumbnail)}" alt="" loading="lazy"></div>`;
+  }
+  return `<div class="hub-card-thumb is-badge"><span>${esc(code)}</span></div>`;
+}
+
 function bindCardEvents(container) {
   container.querySelectorAll(".hub-open-cloud-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
@@ -90,7 +112,7 @@ function bindCardEvents(container) {
   container.querySelectorAll(".hub-install-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const packId = btn.dataset.packId;
-      const target = btn.dataset.target || "auto";
+      const target = getInstallTarget();
       if (packId) {
         await triggerInstall({ pack_id: packId, target });
       } else {
@@ -117,23 +139,30 @@ async function loadFeatured() {
   if ($("hub-hw-badge")) {
     $("hub-hw-badge").textContent = data.vram_gb ? `${data.gpu_name} · ${data.vram_gb} GB VRAM` : "Sin GPU activa";
   }
+  const target = getInstallTarget();
   box.innerHTML = (data.packs || [])
-    .map((p) => `
-      <div class="hub-card">
-        <div class="hub-card-head">
-          <strong>${esc(p.name)}</strong>
-          <span>${esc(p.size_gb)} GB</span>
-        </div>
-        <p class="hint">${esc(p.description)}</p>
-        <div class="hub-card-foot">
-          ${fitBadge(p.fit)}
+    .map((p) => {
+      const code = familyCode(p);
+      return `
+        <div class="hub-card">
+          ${renderThumb(p)}
+          <div class="hub-card-body">
+            <div class="hub-card-head">
+              <strong>${esc(p.name)}</strong>
+              <span class="hub-family-pill">${esc(code)}</span>
+              <span class="hub-card-meta">${esc(p.size_gb)} GB</span>
+            </div>
+            <p class="hint">${esc(p.description)}</p>
+            <div class="hub-card-foot">
+              ${fitBadge(p.fit)}
+            </div>
+          </div>
           <div class="hub-card-actions">
-            <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="auto">Instalar (1 clic)</button>
-            <button type="button" class="hub-install-btn" data-pack-id="${esc(p.id)}" data-target="gcp">En GCP</button>
+            <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>
           </div>
         </div>
-      </div>
-    `)
+      `;
+    })
     .join("");
   bindCardEvents(box);
 }
@@ -159,24 +188,31 @@ async function runSearch() {
     box.innerHTML = `<p class="hint">Sin resultados para esa busqueda.</p>`;
     return;
   }
+  const target = getInstallTarget();
   box.innerHTML = items
     .map((it) => {
       const canInstall = Boolean(it.download_url && it.filename);
-      const triggers = it.triggers?.length ? `<div class="hint">Triggers: ${esc(it.triggers.slice(0, 4).join(", "))}</div>` : "";
+      const code = familyCode(it);
+      const pillLabel = it.base_model || code;
+      const triggers = it.triggers?.length ? `<p class="hint">Triggers: ${esc(it.triggers.slice(0, 4).join(", "))}</p>` : "";
       const action = canInstall
-        ? `<button type="button" class="hub-install-btn primary" data-label="${esc(it.name)}" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-url="${esc(it.download_url)}" data-target="auto">Instalar</button>`
+        ? `<button type="button" class="hub-install-btn primary" data-label="${esc(it.name)}" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-url="${esc(it.download_url)}" data-target="${esc(target)}">Instalar</button>`
         : `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" class="topbar-btn">Ver en ${esc(it.source)}</a>`;
       return `
         <div class="hub-card">
-          <div class="hub-card-head">
-            <strong>${esc(it.name)}</strong>
-            <span>${esc(it.size_gb)} GB · ${Number(it.downloads || 0).toLocaleString()} dl</span>
+          ${renderThumb(it)}
+          <div class="hub-card-body">
+            <div class="hub-card-head">
+              <strong>${esc(it.name)}</strong>
+              <span class="hub-family-pill">${esc(pillLabel)}</span>
+              <span class="hub-card-meta">${esc(it.size_gb)} GB · ${Number(it.downloads || 0).toLocaleString()} dl</span>
+            </div>
+            ${triggers}
+            <div class="hub-card-foot">
+              ${fitBadge(it.fit)}
+            </div>
           </div>
-          ${triggers}
-          <div class="hub-card-foot">
-            ${fitBadge(it.fit)}
-            <div class="hub-card-actions">${action}</div>
-          </div>
+          <div class="hub-card-actions">${action}</div>
         </div>
       `;
     })

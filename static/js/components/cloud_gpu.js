@@ -32,7 +32,7 @@ function setFeedback(text, isError = false) {
   const el = $("cloud-gpu-feedback");
   if (!el) return;
   el.textContent = text || "";
-  el.style.color = isError ? "var(--danger, #ff6b6b)" : "";
+  el.style.color = isError ? "var(--error)" : "";
 }
 
 function showPane(mode) {
@@ -92,18 +92,31 @@ function renderStatus(data) {
     quickStop.classList.toggle("hidden", !showQuick);
   }
   if (summary) {
-    const parts = [
-      `Modo: ${mode.toUpperCase()}`,
-      `Engine: ${online ? gpuShort : "Desconectado"}`,
-      `URL: ${data?.active_url || "-"}`,
-    ];
-    if (mode === "gcp") {
-      parts.push(`VM: ${vm.vm_state || "UNKNOWN"}`);
-      if (sess.elapsed_min > 0) {
-        parts.push(`Sesion: ${sess.elapsed_min} min (~$${sess.estimated_usd})`);
+    if (!online) {
+      if (mode === "gcp") {
+        const vmState = vm.vm_state && vm.vm_state !== "UNKNOWN" ? ` · VM: ${vm.vm_state}` : "";
+        summary.textContent = `Google Cloud desconectado · Pulsa Encender GPU Nube para iniciar tu L4${vmState}`;
+      } else if (mode === "runpod") {
+        summary.textContent = "RunPod desconectado · Valida tu API Key o enciende tu Pod";
+      } else if (mode === "remote") {
+        summary.textContent = "Servidor remoto desconectado · Comprueba la URL de ComfyUI";
+      } else {
+        summary.textContent = "Motor local desconectado · Inicia ComfyUI en tu PC o elige Google Cloud / RunPod";
       }
+    } else {
+      const gpuLabel = gpu ? `${cleanGpuName} ${gpu.vram_total_gb} GB VRAM` : "GPU Online";
+      const modeLabel = mode === "gcp"
+        ? "Modo GCP"
+        : (mode === "runpod" ? "Modo RunPod" : (mode === "remote" ? "Modo Remoto" : "Modo Local"));
+      const parts = ["Conectado", gpuLabel, modeLabel];
+      if (mode === "gcp") {
+        if (sess.elapsed_min > 0) {
+          parts.push(`${sess.elapsed_min} min (~$${sess.estimated_usd})`);
+        }
+        parts.push(`Auto-apagado ${cfg.idle_shutdown_min || 20} min`);
+      }
+      summary.textContent = parts.join(" · ");
     }
-    summary.textContent = parts.join(" · ");
   }
 
   if ($("cloud-gcp-account")) {
