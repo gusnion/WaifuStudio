@@ -1,0 +1,439 @@
+"""Model Hub estilo LM Studio: HuggingFace + Civitai + semaforo de hardware + descarga 1-clic (T30-04)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+HttpFn = Callable[[str, str, dict[str, str], float], tuple[int, bytes]]
+
+SUPPORTED_CIVITAI_BASES = (
+    "SDXL 1.0",
+    "Illustrious",
+    "Pony",
+    "NoobAI",
+    "Anima",
+    "Wan Video",
+)
+
+FEATURED_PACKS: list[dict[str, Any]] = [
+    {
+        "id": "animagine-xl-4.0",
+        "name": "Animagine XL 4.0 Opt",
+        "family": "sdxl",
+        "source": "huggingface",
+        "repo": "cagliostrolab/animagine-xl-4.0",
+        "size_gb": 6.5,
+        "min_vram_gb": 8.0,
+        "description": "Checkpoint SDXL anime de alta calidad, rapido y compatible con 8-24 GB VRAM.",
+        "files": [
+            {
+                "filename": "animagine-xl-4.0-opt.safetensors",
+                "subdir": "checkpoints",
+                "url": "https://huggingface.co/cagliostrolab/animagine-xl-4.0/resolve/main/animagine-xl-4.0-opt.safetensors",
+            }
+        ],
+    },
+    {
+        "id": "anima-base-deps",
+        "name": "Anima Base (Text Encoder + VAE)",
+        "family": "anima",
+        "source": "huggingface",
+        "repo": "circlestone-labs/Anima",
+        "size_gb": 1.45,
+        "min_vram_gb": 8.0,
+        "description": "Dependencias obligatorias para cualquier modelo Anima (Qwen 0.6B TE + Qwen Image VAE).",
+        "files": [
+            {
+                "filename": "qwen_3_06b_base.safetensors",
+                "subdir": "text_encoders",
+                "url": "https://huggingface.co/circlestone-labs/Anima/resolve/f973fc41ec7545364ac9776c2440285f43ff2a30/split_files/text_encoders/qwen_3_06b_base.safetensors",
+            },
+            {
+                "filename": "qwen_image_vae.safetensors",
+                "subdir": "vae",
+                "url": "https://huggingface.co/circlestone-labs/Anima/resolve/f973fc41ec7545364ac9776c2440285f43ff2a30/split_files/vae/qwen_image_vae.safetensors",
+            },
+        ],
+    },
+    {
+        "id": "minimax-h3-fp8",
+        "name": "MiniMax H3 FL2VA FP8 + Turbo 4-step",
+        "family": "h3",
+        "source": "huggingface",
+        "repo": "Comfy-Org/MiniMax-H3",
+        "size_gb": 44.5,
+        "min_vram_gb": 22.0,
+        "description": "El modelo de video + audio mas popular en HuggingFace (33M+ descargas). Ideal en GPU Nube 24 GB (L4 / RTX 4090).",
+        "files": [
+            {
+                "filename": "minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+                "subdir": "diffusion_models",
+                "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/diffusion_models/minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+            },
+            {
+                "filename": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+                "subdir": "text_encoders",
+                "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+            },
+            {
+                "filename": "minimax_h3_video_vae_fp16.safetensors",
+                "subdir": "vae",
+                "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_video_vae_fp16.safetensors",
+            },
+            {
+                "filename": "minimax_h3_audio_vae_fp32.safetensors",
+                "subdir": "vae",
+                "url": "https://huggingface.co/Comfy-Org/MiniMax-H3/resolve/main/vae/minimax_h3_audio_vae_fp32.safetensors",
+            },
+            {
+                "filename": "minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+                "subdir": "loras",
+                "url": "https://huggingface.co/lightx2v/Minimax-h3-Turbo/resolve/main/minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+            },
+        ],
+    },
+    {
+        "id": "realesrgan-x2",
+        "name": "RealESRGAN x2plus (Upscaler)",
+        "family": "upscale",
+        "source": "huggingface",
+        "repo": "ai-forever/Real-ESRGAN",
+        "size_gb": 0.07,
+        "min_vram_gb": 4.0,
+        "description": "Escalador rapido x2 para imagenes y video.",
+        "files": [
+            {
+                "filename": "RealESRGAN_x2plus.pth",
+                "subdir": "upscale_models",
+                "url": "https://huggingface.co/ai-forever/Real-ESRGAN/resolve/main/RealESRGAN_x2.pth",
+            }
+        ],
+    },
+]
+
+
+def _default_http(method: str, url: str, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
+    req = urllib.request.Request(url, method=method)
+    for k, v in headers.items():
+        req.add_header(k, v)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.read()
+    except Exception as exc:
+        raise RuntimeError(f"Error de red ({url}): {exc}") from exc
+
+
+def evaluate_fit(
+    size_gb: float,
+    vram_gb: float | None,
+    *,
+    min_vram_gb: float | None = None,
+) -> dict[str, Any]:
+    """Semaforo de compatibilidad estilo LM Studio: optimal | offload | too_large | unknown."""
+    req_vram = float(min_vram_gb) if min_vram_gb is not None else max(4.0, round(size_gb * 1.15, 1))
+    if not vram_gb or vram_gb <= 0:
+        return {
+            "level": "unknown",
+            "label": "Sin GPU detectada",
+            "min_vram_gb": req_vram,
+            "recommend_cloud": req_vram > 8.0,
+        }
+    if vram_gb >= max(req_vram, size_gb * 1.2):
+        return {
+            "level": "optimal",
+            "label": "Compatible · Fluido",
+            "min_vram_gb": req_vram,
+            "recommend_cloud": False,
+        }
+    if vram_gb >= req_vram * 0.75:
+        return {
+            "level": "offload",
+            "label": "Compatible con Offload",
+            "min_vram_gb": req_vram,
+            "recommend_cloud": False,
+        }
+    return {
+        "level": "too_large",
+        "label": f"Requiere ~{req_vram:.0f} GB VRAM (usar Nube)",
+        "min_vram_gb": req_vram,
+        "recommend_cloud": True,
+    }
+
+
+def detect_local_vram_gb() -> float | None:
+    """Detecta VRAM local via nvidia-smi si ComfyUI no esta online."""
+    smi = shutil.which("nvidia-smi")
+    if not smi:
+        return None
+    try:
+        proc = subprocess.run(
+            [smi, "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if proc.returncode == 0 and proc.stdout.strip():
+            mb = float(proc.stdout.strip().splitlines()[0].strip())
+            return round(mb / 1024.0, 1)
+    except Exception:
+        pass
+    return None
+
+
+class ModelHub:
+    """Gestor de tokens locales, busqueda HF/Civitai y descargas 1-clic (Local o GCP)."""
+
+    def __init__(self, data_dir: Path, models_root: Path, *, http_fn: HttpFn | None = None) -> None:
+        self.data_dir = Path(data_dir)
+        self.models_root = Path(models_root)
+        self.config_path = self.data_dir / "hub_config.json"
+        self._http = http_fn if http_fn is not None else _default_http
+        self._jobs: dict[str, dict[str, Any]] = {}
+        self._lock = threading.Lock()
+
+    def load_tokens(self) -> dict[str, str]:
+        if not self.config_path.is_file():
+            return {"hf_token": "", "civitai_api_key": ""}
+        try:
+            raw = json.loads(self.config_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {"hf_token": "", "civitai_api_key": ""}
+        return {
+            "hf_token": str(raw.get("hf_token") or "").strip(),
+            "civitai_api_key": str(raw.get("civitai_api_key") or "").strip(),
+        }
+
+    def public_config(self) -> dict[str, Any]:
+        tok = self.load_tokens()
+        return {
+            "has_hf_token": bool(tok["hf_token"]),
+            "has_civitai_key": bool(tok["civitai_api_key"]),
+        }
+
+    def save_tokens(self, *, hf_token: str | None = None, civitai_api_key: str | None = None) -> dict[str, Any]:
+        cur = self.load_tokens()
+        if hf_token is not None:
+            cur["hf_token"] = str(hf_token).strip()
+        if civitai_api_key is not None:
+            cur["civitai_api_key"] = str(civitai_api_key).strip()
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.config_path.write_text(json.dumps(cur, indent=2), encoding="utf-8")
+        try:
+            os.chmod(self.config_path, 0o600)
+        except OSError:
+            pass
+        return self.public_config()
+
+    def search_huggingface(self, query: str, *, limit: int = 12, vram_gb: float | None = None) -> list[dict[str, Any]]:
+        tok = self.load_tokens()["hf_token"]
+        headers = {"User-Agent": "WaifuStudio/3.0"}
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+        url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(
+            {"search": query.strip() or "sdxl anime", "sort": "downloads", "direction": "-1", "limit": max(1, min(30, int(limit)))}
+        )
+        status, raw = self._http("GET", url, headers, 20.0)
+        if not (200 <= status < 300):
+            raise RuntimeError(f"HuggingFace HTTP {status}")
+        items = json.loads(raw.decode("utf-8", "replace"))
+        results: list[dict[str, Any]] = []
+        for it in items if isinstance(items, list) else []:
+            mid = str(it.get("id") or "")
+            if not mid:
+                continue
+            tags = [str(t).lower() for t in (it.get("tags") or [])]
+            family = "h3" if "minimax" in mid.lower() else ("wan" if "wan" in mid.lower() else ("anima" if "anima" in mid.lower() else "sdxl"))
+            est_gb = 20.0 if family == "h3" else (11.0 if family == "wan" else 6.5)
+            results.append({
+                "id": mid,
+                "name": mid,
+                "source": "huggingface",
+                "family": family,
+                "downloads": int(it.get("downloads") or 0),
+                "likes": int(it.get("likes") or 0),
+                "size_gb": est_gb,
+                "url": f"https://huggingface.co/{mid}",
+                "tags": tags[:6],
+                "fit": evaluate_fit(est_gb, vram_gb),
+            })
+        return results
+
+    def search_civitai(
+        self,
+        query: str,
+        *,
+        model_type: str = "Checkpoint",
+        limit: int = 12,
+        all_families: bool = False,
+        vram_gb: float | None = None,
+    ) -> list[dict[str, Any]]:
+        key = self.load_tokens()["civitai_api_key"]
+        params: list[tuple[str, str]] = [
+            ("limit", str(max(1, min(30, int(limit))))),
+            ("sort", "Most Downloaded"),
+        ]
+        if query.strip():
+            params.append(("query", query.strip()))
+        if model_type in ("Checkpoint", "LORA"):
+            params.append(("types", model_type))
+        if not all_families:
+            for bm in SUPPORTED_CIVITAI_BASES:
+                params.append(("baseModels", bm))
+        headers = {"User-Agent": "WaifuStudio/3.0"}
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
+        url = "https://civitai.com/api/v1/models?" + urllib.parse.urlencode(params)
+        status, raw = self._http("GET", url, headers, 20.0)
+        if not (200 <= status < 300):
+            raise RuntimeError(f"Civitai HTTP {status}")
+        payload = json.loads(raw.decode("utf-8", "replace"))
+        out: list[dict[str, Any]] = []
+        for item in (payload.get("items") or []):
+            versions = item.get("modelVersions") or []
+            ver = versions[0] if versions else {}
+            files = ver.get("files") or []
+            primary = next((f for f in files if f.get("primary")), files[0] if files else {})
+            size_kb = float(primary.get("sizeKB") or 0)
+            size_gb = round(size_kb / (1024 * 1024), 2) if size_kb > 0 else (0.2 if model_type == "LORA" else 6.5)
+            imgs = ver.get("images") or []
+            thumb = str(imgs[0].get("url") or "") if imgs and isinstance(imgs[0], dict) else ""
+            base_model = str(ver.get("baseModel") or "")
+            subdir = "loras" if str(item.get("type") or "").upper() == "LORA" else "checkpoints"
+            out.append({
+                "id": str(item.get("id") or ""),
+                "name": str(item.get("name") or ""),
+                "source": "civitai",
+                "type": str(item.get("type") or model_type),
+                "base_model": base_model,
+                "author": str((item.get("creator") or {}).get("username") or ""),
+                "downloads": int((item.get("stats") or {}).get("downloadCount") or 0),
+                "thumbnail": thumb,
+                "triggers": [str(t) for t in (ver.get("trainedWords") or []) if isinstance(t, str)],
+                "filename": Path(str(primary.get("name") or f"model_{item.get('id')}.safetensors")).name,
+                "subdir": subdir,
+                "download_url": str(primary.get("downloadUrl") or ver.get("downloadUrl") or ""),
+                "size_gb": size_gb,
+                "url": f"https://civitai.com/models/{item.get('id')}",
+                "fit": evaluate_fit(size_gb, vram_gb, min_vram_gb=(4.0 if subdir == "loras" else None)),
+            })
+        return out
+
+    def start_install(
+        self,
+        *,
+        files: list[dict[str, str]],
+        target: str = "local",
+        gcp_cfg: dict[str, Any] | None = None,
+        label: str = "Modelo",
+    ) -> dict[str, Any]:
+        if not files:
+            raise ValueError("Lista de archivos vacia")
+        job_id = uuid.uuid4().hex[:12]
+        rec: dict[str, Any] = {
+            "id": job_id,
+            "label": label,
+            "target": target,
+            "status": "downloading",
+            "files_total": len(files),
+            "files_done": 0,
+            "current_file": "",
+            "error": "",
+        }
+        with self._lock:
+            self._jobs[job_id] = rec
+
+        def _worker() -> None:
+            tokens = self.load_tokens()
+            try:
+                for idx, item in enumerate(files):
+                    fname = Path(str(item.get("filename") or "")).name
+                    subdir = str(item.get("subdir") or "checkpoints").strip().strip("/\\")
+                    url = str(item.get("url") or "").strip()
+                    if not fname or not url.startswith(("http://", "https://")):
+                        raise ValueError(f"Archivo o URL invalida: {item!r}")
+                    with self._lock:
+                        rec["current_file"] = fname
+                    if target == "gcp":
+                        self._download_on_gcp(url, subdir, fname, tokens, gcp_cfg or {})
+                    else:
+                        self._download_local(url, subdir, fname, tokens)
+                    with self._lock:
+                        rec["files_done"] = idx + 1
+                with self._lock:
+                    rec["status"] = "done"
+                    rec["current_file"] = ""
+            except Exception as exc:
+                with self._lock:
+                    rec["status"] = "error"
+                    rec["error"] = str(exc)[:300]
+
+        threading.Thread(target=_worker, daemon=True).start()
+        return dict(rec)
+
+    def _download_local(self, url: str, subdir: str, filename: str, tokens: dict[str, str]) -> None:
+        dest_dir = (self.models_root / subdir).resolve()
+        if not dest_dir.is_relative_to(self.models_root.resolve()):
+            raise ValueError(f"subdir invalido: {subdir!r}")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / filename
+        req = urllib.request.Request(url, headers={"User-Agent": "WaifuStudio/3.0"})
+        if "huggingface.co" in url and tokens["hf_token"]:
+            req.add_header("Authorization", f"Bearer {tokens['hf_token']}")
+        elif "civitai.com" in url and tokens["civitai_api_key"]:
+            req.add_header("Authorization", f"Bearer {tokens['civitai_api_key']}")
+        tmp = dest.with_suffix(dest.suffix + ".part")
+        with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as handle:
+            shutil.copyfileobj(resp, handle, length=1024 * 1024)
+        tmp.replace(dest)
+
+    def _download_on_gcp(
+        self,
+        url: str,
+        subdir: str,
+        filename: str,
+        tokens: dict[str, str],
+        gcp_cfg: dict[str, Any],
+    ) -> None:
+        gcloud = shutil.which("gcloud") or str(Path.home() / ".local" / "bin" / "gcloud")
+        project = str(gcp_cfg.get("project_id") or "").strip()
+        zone = str(gcp_cfg.get("zone") or "").strip()
+        instance = str(gcp_cfg.get("instance_name") or "").strip()
+        if not (project and zone and instance):
+            raise RuntimeError("Configura Proyecto, Zona e Instancia GCP antes de descargar en la nube")
+        auth_arg = ""
+        if "huggingface.co" in url and tokens["hf_token"]:
+            auth_arg = f"-H 'Authorization: Bearer {tokens['hf_token']}'"
+        elif "civitai.com" in url and tokens["civitai_api_key"]:
+            auth_arg = f"-H 'Authorization: Bearer {tokens['civitai_api_key']}'"
+        remote_cmd = (
+            f"set -euo pipefail; "
+            f"sudo systemctl stop waifu-idle-shutdown.timer 2>/dev/null || true; "
+            f"trap 'sudo date +%s | sudo tee /var/run/waifu-last-active >/dev/null 2>&1 || true; "
+            f"sudo systemctl start waifu-idle-shutdown.timer 2>/dev/null || true' EXIT; "
+            f"sudo mkdir -p '/opt/waifu-cloud/ComfyUI/models/{subdir}'; "
+            f"sudo curl -fSL -C - {auth_arg} -o '/opt/waifu-cloud/ComfyUI/models/{subdir}/{filename}' '{url}'"
+        )
+        proc = subprocess.run(
+            [gcloud, "compute", "ssh", instance, f"--zone={zone}", f"--project={project}", "--quiet", "--", remote_cmd],
+            capture_output=True,
+            text=True,
+            timeout=1800,
+        )
+        if proc.returncode != 0:
+            raise RuntimeError(f"Descarga en VM fallo: {(proc.stderr or proc.stdout or '')[:260]}")
+
+    def list_jobs(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [dict(v) for v in self._jobs.values()]

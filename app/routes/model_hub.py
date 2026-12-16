@@ -1,0 +1,129 @@
+"""Router HTTP del Model Hub estilo LM Studio (HuggingFace + Civitai + 1-clic, T30-04)."""
+
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
+
+from app.cloud_gcp import CloudManager, extract_gpu_summary
+from app.model_hub import FEATURED_PACKS, ModelHub, detect_local_vram_gb, evaluate_fit
+
+router = APIRouter()
+
+
+def _hub(request: Request) -> ModelHub:
+    hub = getattr(request.app.state, "model_hub", None)
+    if hub is None:
+        cfg = request.app.state.config
+        hub = ModelHub(cfg.data_dir, cfg.comfy_models_dir)
+        request.app.state.model_hub = hub
+    return hub
+
+
+def _active_vram_gb(request: Request) -> tuple[float | None, str]:
+    eng = getattr(request.app.state, "engine", None)
+    summary = extract_gpu_summary(eng)
+    if summary.get("online") and summary.get("gpu"):
+        return float(summary["gpu"]["vram_total_gb"]), str(summary["gpu"]["name"])
+    local_vram = detect_local_vram_gb()
+    return local_vram, ("GPU Local" if local_vram else "Sin GPU")
+
+
+@router.get("/api/hub/config")
+async def api_hub_config(request: Request) -> dict:
+    return {"ok": True, **_hub(request).public_config()}
+
+
+@router.put("/api/hub/config")
+async def api_hub_config_put(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "JSON invalido"})
+    res = _hub(request).save_tokens(
+        hf_token=(payload or {}).get("hf_token"),
+        civitai_api_key=(payload or {}).get("civitai_api_key"),
+    )
+    return {"ok": True, **res}
+
+
+@router.get("/api/hub/featured")
+async def api_hub_featured(request: Request) -> dict:
+    vram_gb, gpu_name = await asyncio.to_thread(_active_vram_gb, request)
+    packs = [
+        {**p, "fit": evaluate_fit(p["size_gb"], vram_gb, min_vram_gb=p["min_vram_gb"])}
+        for p in FEATURED_PACKS
+    ]
+    return {"ok": True, "vram_gb": vram_gb, "gpu_name": gpu_name, "packs": packs}
+
+
+@router.get("/api/hub/search")
+async def api_hub_search(
+    request: Request,
+    source: str = "civitai",
+    q: str = "",
+    type: str = "Checkpoint",
+    all_families: bool = False,
+    limit: int = 12,
+):
+    vram_gb, gpu_name = await asyncio.to_thread(_active_vram_gb, request)
+    hub = _hub(request)
+    try:
+        if source == "huggingface":
+            items = await asyncio.to_thread(hub.search_huggingface, q, limit=limit, vram_gb=vram_gb)
+        else:
+            items = await asyncio.to_thread(
+                hub.search_civitai,
+                q,
+                model_type=type,
+                limit=limit,
+                all_families=all_families,
+                vram_gb=vram_gb,
+            )
+    except Exception as exc:
+        return JSONResponse(status_code=502, content={"error": str(exc)})
+    return {"ok": True, "source": source, "vram_gb": vram_gb, "gpu_name": gpu_name, "items": items}
+
+
+@router.post("/api/hub/install")
+async def api_hub_install(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "JSON invalido"})
+    pack_id = str((payload or {}).get("pack_id") or "").strip()
+    files = (payload or {}).get("files") or []
+    label = str((payload or {}).get("label") or pack_id or "Modelo").strip()
+    target = str((payload or {}).get("target") or "auto").strip().lower()
+
+    if pack_id and not files:
+        pack = next((p for p in FEATURED_PACKS if p["id"] == pack_id), None)
+        if not pack:
+            return JSONResponse(status_code=404, content={"error": f"Pack no encontrado: {pack_id}"})
+        files = pack["files"]
+        label = pack["name"]
+
+    eng = getattr(request.app.state, "engine", None)
+    mgr = getattr(request.app.state, "cloud_manager", None) or CloudManager(request.app.state.config.data_dir)
+    if target == "auto":
+        target = "gcp" if (getattr(eng, "is_remote", False) and mgr.config.mode == "gcp") else "local"
+
+    gcp_cfg = None
+    if target == "gcp":
+        gcp_cfg = {
+            "project_id": mgr.config.project_id,
+            "zone": mgr.config.zone,
+            "instance_name": mgr.config.instance_name,
+        }
+    try:
+        job = _hub(request).start_install(files=files, target=target, gcp_cfg=gcp_cfg, label=label)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+    return {"ok": True, "job": job}
+
+
+@router.get("/api/hub/jobs")
+async def api_hub_jobs(request: Request) -> dict:
+    return {"ok": True, "jobs": _hub(request).list_jobs()}
