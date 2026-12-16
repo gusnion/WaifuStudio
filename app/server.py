@@ -91,10 +91,25 @@ def create_app(
     reg = registry if registry is not None else ModelRegistry.load(REGISTRY_PATH)
     if registry is None and getattr(cfg, "data_dir", None):
         migrate_user_subfamilies(Path(cfg.data_dir) / "registry" / "models.json")
-    factory = engine_factory if engine_factory is not None else (lambda: ComfyEngine(cfg))
+    shared_engine = ComfyEngine(cfg)
+
+    def _make_engine(history_timeout_s: float | None = None) -> ComfyEngine:
+        eng = (
+            ComfyEngine(cfg, history_timeout_s=history_timeout_s)
+            if history_timeout_s is not None
+            else ComfyEngine(cfg)
+        )
+        eng.reconfigure(
+            shared_engine.base_url,
+            is_remote=shared_engine.is_remote,
+            auth_header=shared_engine.auth_header,
+        )
+        return eng
+
+    factory = engine_factory if engine_factory is not None else _make_engine
     video_factory = (
         engine_factory if engine_factory is not None
-        else (lambda: ComfyEngine(cfg, history_timeout_s=VIDEO_HISTORY_TIMEOUT_S))
+        else (lambda: _make_engine(history_timeout_s=VIDEO_HISTORY_TIMEOUT_S))
     )
 
     def _dispatch(job: dict) -> None:
@@ -159,23 +174,11 @@ def create_app(
                     p_mgr.stop()
 
     app = FastAPI(title="WAIFU", lifespan=lifespan)
-    shared_engine = ComfyEngine(cfg)
-
-    def _active_engine():
-        eng = factory()
-        if eng is not shared_engine and hasattr(eng, "reconfigure"):
-            eng.reconfigure(
-                shared_engine.base_url,
-                is_remote=shared_engine.is_remote,
-                auth_header=shared_engine.auth_header,
-            )
-        return eng
-
     app.state.config = cfg
     app.state.store = st
     app.state.registry = reg
     app.state.engine = shared_engine
-    app.state.engine_factory = _active_engine if engine_factory is None else factory
+    app.state.engine_factory = factory
     app.state.llm = llm
     app.state.queue = queue
     app.state.jobs = {}
