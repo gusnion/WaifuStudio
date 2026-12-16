@@ -3127,13 +3127,38 @@ input[type="checkbox"] {
 .cloud-gpu-dot.is-remote.is-online { background: #4ea1ff; }
 .cloud-gpu-dot.is-standby { background: #f6c445; }
 html[data-theme="light"] .cloud-gpu-dot.is-standby { background: #b26a00; }
-.cloud-gpu-modal-content { max-width: 680px; width: 92vw; }
+.cloud-gpu-modal-content {
+  width: min(680px, 94vw);
+  height: min(610px, 86vh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+#cloud-wizard-modal .cloud-gpu-modal-content {
+  height: auto;
+  max-height: 86vh;
+}
+@media (max-width: 600px) {
+  .cloud-gpu-modal-content {
+    height: auto;
+    max-height: 90vh;
+  }
+}
+.cloud-gpu-modal-content .v3-modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
 .v3-summary-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
   flex-wrap: wrap;
+  min-height: 54px;
+  flex-shrink: 0;
   padding: 0.65rem 0.85rem;
   border-radius: 10px;
   background: var(--panel-2);
@@ -3152,9 +3177,30 @@ html[data-theme="light"] .cloud-gpu-dot.is-standby { background: #b26a00; }
   color: var(--text);
   line-height: 1.35;
 }
+#btn-cloud-set-default {
+  min-width: 175px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+#btn-cloud-set-default.is-current-default {
+  border-color: rgba(61, 214, 140, 0.55);
+  background: rgba(61, 214, 140, 0.14);
+  color: #3dd68c;
+  cursor: default;
+  opacity: 1;
+}
+html[data-theme="light"] #btn-cloud-set-default.is-current-default {
+  border-color: rgba(19, 115, 51, 0.45);
+  background: rgba(19, 115, 51, 0.1);
+  color: #137333;
+}
 .cloud-mode-tabs {
   display: flex;
   gap: 0.5rem;
+  flex-shrink: 0;
 }
 .cloud-mode-btn {
   flex: 1;
@@ -3238,11 +3284,19 @@ html[data-theme="light"] .v3-step-pill.is-done span {
   min-width: 12px;
 }
 .cloud-pane {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;
 }
 .cloud-pane.hidden { display: none; }
+#cloud-gpu-feedback {
+  min-height: 1.35rem;
+  margin-top: auto;
+  padding-top: 0.6rem;
+  flex-shrink: 0;
+  font-size: 0.83rem;
+}
 .cloud-modal-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

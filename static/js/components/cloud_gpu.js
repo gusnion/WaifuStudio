@@ -39,7 +39,10 @@ function updatePaneActionState() {
   const activeMode = currentStatus?.config?.mode || "local";
   const btnDefault = $("btn-cloud-set-default");
   if (btnDefault) {
-    btnDefault.classList.toggle("hidden", selectedPane === activeMode);
+    const isCurrent = selectedPane === activeMode;
+    btnDefault.disabled = isCurrent;
+    btnDefault.textContent = isCurrent ? "✓ Predeterminada" : "Usar como predeterminada";
+    btnDefault.classList.toggle("is-current-default", isCurrent);
   }
   const btnLocal = $("btn-cloud-use-local");
   if (btnLocal) {
