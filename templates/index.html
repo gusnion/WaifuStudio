@@ -2449,6 +2449,19 @@
         </div>
 
         <div id="cloud-pane-gcp" class="cloud-pane hidden">
+          <details class="v3-advanced v3-guide-details">
+            <summary>¿Primera vez en Google Cloud? Guía paso a paso (créditos Google AI + cuota GPU)</summary>
+            <div class="v3-guide-steps">
+              <p class="hint"><strong>Aclaración clave:</strong> No usa tu cuota de chat de Gemini ni Antigravity; Google AI Pro/Ultra incluye créditos mensuales de Google Cloud ($10–$100/mes) a través del Google Developer Program.</p>
+              <ol>
+                <li><strong>Reclamar créditos:</strong> abre <a href="https://developers.google.com/program/my-benefits" target="_blank" rel="noopener noreferrer">developers.google.com/program/my-benefits</a> y activa el beneficio de créditos de Google Cloud.</li>
+                <li><strong>Crear proyecto:</strong> en <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a> crea un proyecto, comprueba tu saldo en <strong>Facturación → Créditos</strong>, habilita <strong>Compute Engine API</strong> y pega el <strong>ID del proyecto</strong> en <em>Configuración avanzada</em>.</li>
+                <li><strong>Pedir cuota GPU (1 sola vez):</strong> en <a href="https://console.cloud.google.com/iam-admin/quotas" target="_blank" rel="noopener noreferrer">IAM y administración → Cuotas</a> usa la barra <strong>Filtro</strong> de la tabla (no <code>Ctrl+F</code>), busca <code>GPUS_ALL_REGIONS</code>, haz clic en <strong>⋮ → Editar cuota → <code>1</code></strong> y envía <em>(para A100 pide también <code>NVIDIA_A100_GPUS</code>)</em>.</li>
+                <li><strong>Conectar y crear:</strong> pulsa <strong>Conectar cuenta Google Cloud</strong> → <strong>Comprobar cuota</strong> → <strong>Crear VM</strong> → <strong>Encender GPU Nube</strong>.</li>
+              </ol>
+            </div>
+          </details>
+
           <div class="v3-step-card">
             <div class="v3-step-title">1. CONECTAR CUENTA GOOGLE CLOUD</div>
             <div class="cloud-auth-row">
@@ -2473,11 +2486,14 @@
                 <label>Proyecto GCP <input id="cloud-gcp-project" type="text" value="" placeholder="tu-proyecto-gcp"></label>
                 <label>Zona <input id="cloud-gcp-zone" type="text" value="us-east4-a"></label>
                 <label>Instancia VM <input id="cloud-gcp-instance" type="text" value="waifu-gpu-l4"></label>
-                <label>Maquina
+                <label>Máquina
                   <select id="cloud-gcp-machine">
-                    <option value="g2-standard-12">g2-standard-12 (L4 24GB · 48GB RAM · Minimax H3)</option>
-                    <option value="g2-standard-8">g2-standard-8 (L4 24GB · 32GB RAM)</option>
-                    <option value="g2-standard-4">g2-standard-4 (L4 24GB · 16GB RAM)</option>
+                    <option value="n1-standard-4-t4">T4 16 GB · Económica (Solo imagen SDXL/Anima · ~$0.14–$0.45/h)</option>
+                    <option value="g2-standard-8">L4 24 GB · Recomendada (32 GB RAM · Imagen + Wan 2.2 · ~$0.30–$0.85/h)</option>
+                    <option value="g2-standard-12">L4 24 GB · MiniMax H3 (48 GB RAM · ~$0.36–$1.05/h)</option>
+                    <option value="g2-standard-4">L4 24 GB · Ligera (16 GB RAM · ~$0.24–$0.71/h)</option>
+                    <option value="a2-highgpu-1g">A100 40 GB · Pro (requiere cuota A100 · ~$1.15–$3.48/h)</option>
+                    <option value="a2-ultragpu-1g">A100 80 GB · Ultra (requiere cuota A100 80GB · ~$1.60–$4.90/h)</option>
                   </select>
                 </label>
                 <label>Aprovisionamiento
@@ -2599,7 +2615,7 @@
                 <strong>Mi Nube Privada: Google Cloud (L4)</strong>
                 <span class="hub-family-pill">CRÉDITOS GCP · 24 GB</span>
               </div>
-              <span>Ideal si tienes créditos de Google Cloud / Google AI Ultra. NVIDIA L4 24 GB con auto-apagado.</span>
+              <span>Usa los créditos mensuales de Google Cloud de Google AI Pro/Ultra (no consume tu cuota de Gemini). GPUs T4, L4 24 GB y A100 con auto-apagado.</span>
             </button>
             <button type="button" class="cloud-wizard-card" data-wizard-choice="remote">
               <div class="v3-wizard-card-head">

@@ -3251,6 +3251,49 @@ html[data-theme="light"] .cloud-quick-stop {
 .v3-advanced > summary:hover { color: var(--text); }
 .v3-advanced[open] > summary { margin-bottom: 0.7rem; color: var(--text); }
 .v3-advanced .cloud-actions-row { margin-top: 0.7rem; }
+.v3-guide-details {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.7rem 0.95rem;
+  margin-top: 0;
+}
+.v3-guide-details > summary {
+  color: var(--accent);
+}
+.v3-guide-details[open] > summary {
+  color: var(--accent);
+  margin-bottom: 0.55rem;
+}
+.v3-guide-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.81rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+.v3-guide-steps p.hint { margin: 0; }
+.v3-guide-steps ol {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.v3-guide-steps a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.v3-guide-steps code {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+  font-size: 0.77rem;
+  color: var(--text);
+}
 .v3-feedback {
   min-height: 1.1rem;
   font-size: 0.83rem;

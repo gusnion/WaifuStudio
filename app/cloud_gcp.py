@@ -27,14 +27,20 @@ _AUTO_GCP_ZONES = (
     "us-east1-b",
 )
 
-# Tarifas orientativas USD/hora para NVIDIA L4 24 GB en GCP (us-central1)
+# Tarifas orientativas USD/hora para GPUs en GCP (us-central1)
 _HOURLY_RATES_USD = {
+    ("n1-standard-4-t4", "SPOT"): 0.14,
+    ("n1-standard-4-t4", "STANDARD"): 0.45,
     ("g2-standard-4", "SPOT"): 0.24,
     ("g2-standard-4", "STANDARD"): 0.71,
     ("g2-standard-8", "SPOT"): 0.30,
     ("g2-standard-8", "STANDARD"): 0.85,
     ("g2-standard-12", "SPOT"): 0.36,
     ("g2-standard-12", "STANDARD"): 1.05,
+    ("a2-highgpu-1g", "SPOT"): 1.15,
+    ("a2-highgpu-1g", "STANDARD"): 3.48,
+    ("a2-ultragpu-1g", "SPOT"): 1.60,
+    ("a2-ultragpu-1g", "STANDARD"): 4.90,
 }
 
 
@@ -245,6 +251,8 @@ class CloudManager:
         if not startup_path.is_file():
             raise RuntimeError(f"No se encontro {startup_path}")
 
+        is_t4 = cfg.machine_type == "n1-standard-4-t4"
+        real_machine = "n1-standard-4" if is_t4 else cfg.machine_type
         zones_to_try = [cfg.zone] + [z for z in _AUTO_GCP_ZONES if z != cfg.zone]
         last_err = ""
         for zone in zones_to_try:
@@ -252,7 +260,7 @@ class CloudManager:
                 gcloud, "compute", "instances", "create", cfg.instance_name,
                 f"--project={cfg.project_id}",
                 f"--zone={zone}",
-                f"--machine-type={cfg.machine_type}",
+                f"--machine-type={real_machine}",
                 "--maintenance-policy=TERMINATE",
                 "--image-family=common-cu129-ubuntu-2404-nvidia-580",
                 "--image-project=deeplearning-platform-release",
@@ -263,6 +271,8 @@ class CloudManager:
                 "--scopes=cloud-platform",
                 "--quiet",
             ]
+            if is_t4:
+                cmd.append("--accelerator=type=nvidia-tesla-t4,count=1")
             if cfg.provisioning_model == "SPOT":
                 cmd.extend(["--provisioning-model=SPOT", "--instance-termination-action=STOP"])
             proc = self._run(cmd)
@@ -330,12 +340,13 @@ class CloudManager:
         if not cfg.project_id:
             raise RuntimeError("Ingresa tu Proyecto GCP antes de encender la VM")
         # Sincronizar machine_type en GCP si la VM esta detenida y el usuario cambio de maquina
+        real_machine = "n1-standard-4" if cfg.machine_type == "n1-standard-4-t4" else cfg.machine_type
         vm_info = self.vm_status()
-        if vm_info.get("vm_state") == "TERMINATED" and vm_info.get("machine_type") != cfg.machine_type:
+        if vm_info.get("vm_state") == "TERMINATED" and vm_info.get("machine_type") != real_machine:
             self._run([
                 gcloud, "compute", "instances", "set-machine-type",
                 cfg.instance_name, f"--zone={cfg.zone}", f"--project={cfg.project_id}",
-                f"--machine-type={cfg.machine_type}", "--quiet",
+                f"--machine-type={real_machine}", "--quiet",
             ])
 
         start_cmd = [
