@@ -597,11 +597,20 @@ class ModelHub:
             "status": "downloading",
             "files_total": len(files),
             "files_done": 0,
+            "bytes_done": 0,
+            "bytes_total": 0,
+            "percent": 0,
             "current_file": "",
             "error": "",
         }
         with self._lock:
             self._jobs[job_id] = rec
+
+        def _on_progress(done: int, total: int) -> None:
+            with self._lock:
+                rec["bytes_done"] = done
+                rec["bytes_total"] = total
+                rec["percent"] = round(done * 100 / total, 1) if total > 0 else 0
 
         def _worker() -> None:
             tokens = self.load_tokens()
@@ -614,15 +623,19 @@ class ModelHub:
                         raise ValueError(f"Archivo o URL invalida: {item!r}")
                     with self._lock:
                         rec["current_file"] = fname
+                        rec["bytes_done"] = 0
+                        rec["bytes_total"] = 0
+                        rec["percent"] = 0
                     if target == "gcp":
                         self._download_on_gcp(url, subdir, fname, tokens, gcp_cfg or {})
                     else:
-                        self._download_local(url, subdir, fname, tokens)
+                        self._download_local(url, subdir, fname, tokens, progress_cb=_on_progress)
                     with self._lock:
                         rec["files_done"] = idx + 1
                 with self._lock:
                     rec["status"] = "done"
                     rec["current_file"] = ""
+                    rec["percent"] = 100
             except Exception as exc:
                 with self._lock:
                     rec["status"] = "error"
@@ -631,7 +644,14 @@ class ModelHub:
         threading.Thread(target=_worker, daemon=True).start()
         return dict(rec)
 
-    def _download_local(self, url: str, subdir: str, filename: str, tokens: dict[str, str]) -> None:
+    def _download_local(
+        self,
+        url: str,
+        subdir: str,
+        filename: str,
+        tokens: dict[str, str],
+        progress_cb: Callable[[int, int], None] | None = None,
+    ) -> None:
         dest_dir = (self.models_root / subdir).resolve()
         if not dest_dir.is_relative_to(self.models_root.resolve()):
             raise ValueError(f"subdir invalido: {subdir!r}")
@@ -644,7 +664,18 @@ class ModelHub:
             req.add_header("Authorization", f"Bearer {tokens['civitai_api_key']}")
         tmp = dest.with_suffix(dest.suffix + ".part")
         with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as handle:
-            shutil.copyfileobj(resp, handle, length=1024 * 1024)
+            total = int(resp.headers.get("Content-Length") or 0)
+            done = 0
+            if progress_cb is not None:
+                progress_cb(0, total)
+            while True:
+                chunk = resp.read(512 * 1024)
+                if not chunk:
+                    break
+                handle.write(chunk)
+                done += len(chunk)
+                if progress_cb is not None:
+                    progress_cb(done, total)
         tmp.replace(dest)
 
     def _download_on_gcp(

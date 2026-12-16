@@ -3840,6 +3840,31 @@ html[data-theme="light"] .hub-fit.fit-unknown { background: rgba(75, 82, 101, 0.
 .hub-jobs { flex-shrink: 0; display: flex; flex-direction: column; gap: 0.4rem; }
 .hub-jobs:empty { display: none; }
 .hub-job-row { font-size: 0.8rem; padding: 0.45rem 0.65rem; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.hub-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+  margin-top: 0.4rem;
+}
+.hub-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.35s ease;
+}
+.hub-progress-fill.is-downloading { background: #f6c445; }
+html[data-theme="light"] .hub-progress-fill.is-downloading { background: #c27803; }
+.hub-progress-fill.is-done { background: #3dd68c; }
+html[data-theme="light"] .hub-progress-fill.is-done { background: #137333; }
+.hub-progress-fill.is-error { background: var(--error); }
+.hub-progress-fill.is-indeterminate {
+  width: 35% !important;
+  animation: hub-indeterminate 1.25s ease-in-out infinite;
+}
+@keyframes hub-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(300%); }
+}
 
 /* Packs Curados & Addons (design-v2) */
 #panel-addons .addon-sidebar {

@@ -23,6 +23,16 @@ function fitBadge(fit) {
   return `<span class="hub-fit fit-${esc(lvl)}">${esc(lbl)}</span>${cloudBtn}`;
 }
 
+function formatBytesPair(done, total) {
+  if (total >= 1024 ** 3) {
+    return `${(done / 1024 ** 3).toFixed(2)} / ${(total / 1024 ** 3).toFixed(2)} GB`;
+  }
+  if (total >= 1024 ** 2) {
+    return `${(done / 1024 ** 2).toFixed(1)} / ${(total / 1024 ** 2).toFixed(1)} MB`;
+  }
+  return `${Math.round(done / 1024)} / ${Math.round(total / 1024)} KB`;
+}
+
 function renderJobs(jobs) {
   const el = $("hub-jobs");
   if (!el) return;
@@ -34,12 +44,33 @@ function renderJobs(jobs) {
     .slice(-3)
     .reverse()
     .map((j) => {
-      const state = j.status === "done"
-        ? `Listo (${j.files_done}/${j.files_total})`
-        : j.status === "error"
-          ? `Error: ${j.error}`
-          : `Descargando ${j.current_file || "..."} (${j.files_done}/${j.files_total}) -> ${j.target.toUpperCase()}`;
-      return `<div class="hub-job-row"><strong>${esc(j.label)}</strong> · ${esc(state)}</div>`;
+      let state = "";
+      let fillClass = "is-downloading";
+      let pct = Number(j.percent || 0);
+      if (j.status === "done") {
+        state = `Listo (${j.files_done}/${j.files_total})`;
+        fillClass = "is-done";
+        pct = 100;
+      } else if (j.status === "error") {
+        state = `Error: ${j.error}`;
+        fillClass = "is-error";
+      } else if (Number(j.bytes_total) > 0) {
+        pct = Math.min(100, Math.max(0, pct));
+        state = `Descargando ${j.current_file || "..."} · ${pct}% (${formatBytesPair(Number(j.bytes_done || 0), Number(j.bytes_total))})`;
+        fillClass = "is-downloading";
+      } else {
+        pct = 35;
+        state = `Descargando ${j.current_file || "..."} (${j.files_done}/${j.files_total}) -> ${String(j.target || "local").toUpperCase()}`;
+        fillClass = "is-downloading is-indeterminate";
+      }
+      return `
+        <div class="hub-job-row">
+          <div><strong>${esc(j.label)}</strong> · ${esc(state)}</div>
+          <div class="hub-progress-track">
+            <div class="hub-progress-fill ${fillClass}" style="width: ${pct}%"></div>
+          </div>
+        </div>
+      `;
     })
     .join("");
 }
@@ -62,7 +93,7 @@ async function pollJobs() {
 
 function startJobsPoll() {
   if (jobsTimer) return;
-  jobsTimer = setInterval(pollJobs, 3000);
+  jobsTimer = setInterval(pollJobs, 1500);
 }
 
 async function triggerInstall(payload) {
