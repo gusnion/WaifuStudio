@@ -35,6 +35,18 @@ function setFeedback(text, isError = false) {
   el.style.color = isError ? "var(--error)" : "";
 }
 
+function updatePaneActionState() {
+  const activeMode = currentStatus?.config?.mode || "local";
+  const btnDefault = $("btn-cloud-set-default");
+  if (btnDefault) {
+    btnDefault.classList.toggle("hidden", selectedPane === activeMode);
+  }
+  const btnLocal = $("btn-cloud-use-local");
+  if (btnLocal) {
+    btnLocal.classList.toggle("hidden", activeMode === "local");
+  }
+}
+
 function showPane(mode) {
   selectedPane = mode;
   setFeedback("");
@@ -44,6 +56,20 @@ function showPane(mode) {
   }
   document.querySelectorAll(".cloud-mode-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.cloudMode === mode);
+  });
+  updatePaneActionState();
+}
+
+function updateStepper(stepperId, stateMap) {
+  const stepper = $(stepperId);
+  if (!stepper) return;
+  const pills = stepper.querySelectorAll(".v3-step-pill");
+  pills.forEach((pill, idx) => {
+    const step = pill.dataset.step;
+    const done = Boolean(stateMap?.[step]);
+    pill.classList.toggle("is-done", done);
+    const numEl = pill.querySelector("span");
+    if (numEl) numEl.textContent = done ? "✓" : String(idx + 1);
   });
 }
 
@@ -96,10 +122,20 @@ function renderStatus(data) {
     dot.classList.toggle("is-remote", Boolean(data?.is_remote));
     dot.classList.toggle("is-standby", isStandby);
   }
+  const summaryDot = $("cloud-summary-dot");
+  if (summaryDot) {
+    summaryDot.classList.toggle("is-online", online);
+    summaryDot.classList.toggle("is-remote", Boolean(data?.is_remote));
+    summaryDot.classList.toggle("is-standby", isStandby);
+  }
   if (label) {
     const prefix = mode === "gcp" ? "GCP" : (mode === "runpod" ? "RunPod" : (mode === "remote" ? "Nube" : "Local"));
     label.textContent = isStandby ? `${prefix}: ${standbyShort}` : `${prefix}: ${gpuShort}`;
   }
+  document.querySelectorAll(".cloud-mode-btn .v3-active-pill").forEach((pill) => {
+    const btn = pill.closest(".cloud-mode-btn");
+    pill.classList.toggle("hidden", btn?.dataset.cloudMode !== mode);
+  });
   const quickStop = $("btn-cloud-quick-stop");
   if (quickStop) {
     const showQuick = Boolean(online && (mode === "gcp" || mode === "runpod"));
@@ -108,20 +144,20 @@ function renderStatus(data) {
   if (summary) {
     if (!online) {
       if (mode === "gcp") {
-        const vmState = vm.vm_state && vm.vm_state !== "UNKNOWN" ? ` · VM: ${vm.vm_state}` : "";
-        summary.textContent = `Google Cloud en Standby (${standbyShort}) · Se encenderá al pulsar Generar o pulsa Encender GPU Nube${vmState}`;
+        const vmState = vm.vm_state && vm.vm_state !== "UNKNOWN" ? ` · VM lista` : "";
+        summary.textContent = `Google Cloud en espera (${standbyShort}) · Se encenderá al generar${vm.vm_state === "TERMINATED" ? vmState : ""}`;
       } else if (mode === "runpod") {
-        summary.textContent = `RunPod en Standby (${standbyShort}) · Valida tu API Key o pulsa Generar / Encender Pod`;
+        summary.textContent = `RunPod en espera (${standbyShort}) · Listo para encender`;
       } else if (mode === "remote") {
-        summary.textContent = "Servidor remoto desconectado · Comprueba la URL de ComfyUI";
+        summary.textContent = "Servidor externo desconectado · Revisa la dirección";
       } else {
-        summary.textContent = "Motor local desconectado · Inicia ComfyUI en tu PC o elige Google Cloud / RunPod";
+        summary.textContent = "Tu PC sin motor activo · Inicia ComfyUI o elige GPU en nube";
       }
     } else {
-      const gpuLabel = gpu ? `${cleanGpuName} ${gpu.vram_total_gb} GB VRAM` : "GPU Online";
+      const gpuLabel = gpu ? `${cleanGpuName} ${gpu.vram_total_gb} GB VRAM` : "GPU lista";
       const modeLabel = mode === "gcp"
-        ? "Modo GCP"
-        : (mode === "runpod" ? "Modo RunPod" : (mode === "remote" ? "Modo Remoto" : "Modo Local"));
+        ? "Google Cloud"
+        : (mode === "runpod" ? "RunPod" : (mode === "remote" ? "Otra Nube" : "Mi PC"));
       const parts = ["Conectado", gpuLabel, modeLabel];
       if (mode === "gcp") {
         if (sess.elapsed_min > 0) {
@@ -133,15 +169,29 @@ function renderStatus(data) {
     }
   }
 
+  const gcpExists = vm.vm_state === "RUNNING" || vm.vm_state === "TERMINATED";
+  updateStepper("gcp-stepper", {
+    account: Boolean(data?.gcp_account),
+    vm: gcpExists,
+    online: mode === "gcp" && online,
+  });
+  if ($("btn-cloud-gcp-create")) {
+    $("btn-cloud-gcp-create").classList.toggle("hidden", gcpExists);
+  }
+  updateStepper("runpod-stepper", {
+    account: Boolean(cfg.has_runpod_key),
+    vm: Boolean(cfg.runpod_pod_id),
+    online: mode === "runpod" && online,
+  });
+
   if ($("cloud-gcp-account")) {
     const acc = data?.gcp_account || "";
     if (acc) {
-      $("cloud-gcp-account").textContent = `Cuenta GCP: ${acc}`;
+      $("cloud-gcp-account").textContent = `Cuenta conectada: ${acc}`;
     } else if (vm.vm_state && vm.vm_state !== "UNKNOWN") {
-      $("cloud-gcp-account").textContent = "Cuenta GCP: no conectada (usa el boton para iniciar sesion)";
+      $("cloud-gcp-account").textContent = "Cuenta GCP no conectada";
     }
   }
-  if ($("cloud-default-mode")) $("cloud-default-mode").value = cfg.mode || "local";
   if ($("cloud-gcp-project")) $("cloud-gcp-project").value = cfg.project_id || "";
   if ($("cloud-gcp-zone")) $("cloud-gcp-zone").value = cfg.zone || "us-east4-c";
   if ($("cloud-gcp-instance")) $("cloud-gcp-instance").value = cfg.instance_name || "waifu-gpu-l4";
@@ -151,9 +201,10 @@ function renderStatus(data) {
   if ($("cloud-runpod-pod") && cfg.runpod_pod_id) $("cloud-runpod-pod").value = cfg.runpod_pod_id;
   if ($("cloud-runpod-gpu") && cfg.runpod_gpu_type) $("cloud-runpod-gpu").value = cfg.runpod_gpu_type;
   if ($("cloud-runpod-balance") && cfg.has_runpod_key) {
-    $("cloud-runpod-balance").textContent = "RunPod: API Key guardada en local (pulsa Validar para ver saldo/Pods)";
+    $("cloud-runpod-balance").textContent = "RunPod conectado · API Key guardada en local";
   }
   if ($("cloud-remote-url") && cfg.remote_url) $("cloud-remote-url").value = cfg.remote_url;
+  updatePaneActionState();
 }
 
 export async function refreshCloudStatus(checkVm = false) {
@@ -229,8 +280,8 @@ export function initCloudGpu() {
     btn.addEventListener("click", () => showPane(btn.dataset.cloudMode || "local"));
   });
 
-  $("cloud-default-mode")?.addEventListener("change", async (e) => {
-    const mode = e.target.value || "local";
+  on("btn-cloud-set-default", "click", async () => {
+    const mode = selectedPane || "local";
     const res = await fetch("/api/cloud/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -238,8 +289,7 @@ export function initCloudGpu() {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setFeedback(data.error || "Error cambiando modo predeterminado", true);
-      return;
+      return setFeedback(data.error || "Error guardando modo predeterminado", true);
     }
     if (mode === "local") {
       await fetch("/api/cloud/mode", {
@@ -248,9 +298,9 @@ export function initCloudGpu() {
         body: JSON.stringify({ mode: "local" }),
       });
     }
-    showPane(mode);
     await refreshCloudStatus(false);
-    setFeedback(`Modo predeterminado cambiado a ${mode.toUpperCase()} (Standby, $0/h).`);
+    const names = { local: "Mi PC", gcp: "Google Cloud", runpod: "RunPod", remote: "Otra Nube" };
+    setFeedback(`Modo predeterminado: ${names[mode] || mode.toUpperCase()} (Standby, $0/h)`);
   });
 
   on("btn-cloud-use-local", "click", async () => {

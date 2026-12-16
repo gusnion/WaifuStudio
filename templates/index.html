@@ -2423,74 +2423,95 @@
   <div id="cloud-gpu-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="cloud-gpu-modal-title">
     <div class="modal-box cloud-gpu-modal-content">
       <div class="modal-header">
-        <h2 id="cloud-gpu-modal-title">Motor GPU (Local / Mi Nube Privada)</h2>
+        <h2 id="cloud-gpu-modal-title">Motor GPU</h2>
         <div class="v3-modal-header-actions">
-          <label class="v3-default-mode-wrap" title="Modo de GPU predeterminado (Standby, no enciende la VM)">
-            <span>Activo:</span>
-            <select id="cloud-default-mode" aria-label="Modo de GPU predeterminado">
-              <option value="local">Local</option>
-              <option value="gcp">Google Cloud</option>
-              <option value="runpod">RunPod</option>
-              <option value="remote">Vast.ai / URL</option>
-            </select>
-          </label>
           <button id="btn-open-cloud-wizard" type="button" class="topbar-btn">Asistente</button>
           <button id="btn-cloud-gpu-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
         </div>
       </div>
       <div class="modal-body cloud-gpu-body v3-modal-body">
-        <div id="cloud-gpu-summary" class="cloud-gpu-summary">Consultando estado del motor...</div>
+        <div class="v3-summary-row">
+          <div class="v3-summary-main">
+            <span id="cloud-summary-dot" class="cloud-gpu-dot"></span>
+            <span id="cloud-gpu-summary" class="cloud-gpu-summary-text">Consultando estado del motor...</span>
+          </div>
+          <button id="btn-cloud-set-default" type="button" class="topbar-btn hidden">Usar como predeterminada</button>
+        </div>
         <div class="cloud-mode-tabs" role="tablist">
-          <button type="button" class="cloud-mode-btn" data-cloud-mode="local">Local</button>
-          <button type="button" class="cloud-mode-btn" data-cloud-mode="gcp">Google Cloud (L4)</button>
-          <button type="button" class="cloud-mode-btn" data-cloud-mode="runpod">RunPod</button>
-          <button type="button" class="cloud-mode-btn" data-cloud-mode="remote">Vast.ai / URL</button>
+          <button type="button" class="cloud-mode-btn" data-cloud-mode="local">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+            <span>Mi PC</span>
+            <span class="v3-active-pill hidden">Activo</span>
+          </button>
+          <button type="button" class="cloud-mode-btn" data-cloud-mode="gcp">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+            <span>Google Cloud</span>
+            <span class="v3-active-pill hidden">Activo</span>
+          </button>
+          <button type="button" class="cloud-mode-btn" data-cloud-mode="runpod">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            <span>RunPod</span>
+            <span class="v3-active-pill hidden">Activo</span>
+          </button>
+          <button type="button" class="cloud-mode-btn" data-cloud-mode="remote">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+            <span>Otra Nube</span>
+            <span class="v3-active-pill hidden">Activo</span>
+          </button>
         </div>
 
         <div id="cloud-pane-local" class="cloud-pane">
           <div class="v3-step-card">
-            <div class="v3-step-title">1. MOTOR LOCAL</div>
-            <p class="hint">Usa el ComfyUI local en tu PC (<code>127.0.0.1:8288</code>). Tus modelos, galeria y datos no salen de tu equipo.</p>
+            <div class="v3-step-title">1. TU ORDENADOR</div>
+            <p class="hint">Gratis en tu tarjeta gráfica local. Tus imágenes y datos nunca salen de tu PC.</p>
             <div class="cloud-actions-row">
-              <button id="btn-cloud-use-local" type="button" class="primary">Usar GPU Local</button>
+              <button id="btn-cloud-use-local" type="button" class="primary">Usar mi PC ahora</button>
             </div>
           </div>
         </div>
 
         <div id="cloud-pane-gcp" class="cloud-pane hidden">
+          <div id="gcp-stepper" class="v3-stepper">
+            <div class="v3-step-pill" data-step="account"><span>1</span> Cuenta</div>
+            <div class="v3-step-line"></div>
+            <div class="v3-step-pill" data-step="vm"><span>2</span> GPU lista</div>
+            <div class="v3-step-line"></div>
+            <div class="v3-step-pill" data-step="online"><span>3</span> Encendida</div>
+          </div>
+
           <details class="v3-advanced v3-guide-details">
-            <summary>¿Primera vez en Google Cloud? Guía paso a paso (créditos Google AI + cuota GPU)</summary>
+            <summary>¿Primera vez? Guía paso a paso (créditos Google AI + cuota)</summary>
             <div class="v3-guide-steps">
               <p class="hint"><strong>Aclaración clave:</strong> No usa tu cuota de chat de Gemini ni Antigravity; Google AI Pro/Ultra incluye créditos mensuales de Google Cloud ($10–$100/mes) a través del Google Developer Program.</p>
               <ol>
                 <li><strong>Reclamar créditos:</strong> abre <a href="https://developers.google.com/program/my-benefits" target="_blank" rel="noopener noreferrer">developers.google.com/program/my-benefits</a> y activa el beneficio de créditos de Google Cloud.</li>
                 <li><strong>Crear proyecto:</strong> en <a href="https://console.cloud.google.com/" target="_blank" rel="noopener noreferrer">console.cloud.google.com</a> crea un proyecto, comprueba tu saldo en <strong>Facturación → Créditos</strong>, habilita <strong>Compute Engine API</strong> y pega el <strong>ID del proyecto</strong> en <em>Configuración avanzada</em>.</li>
                 <li><strong>Pedir cuota GPU (1 sola vez):</strong> en <a href="https://console.cloud.google.com/iam-admin/quotas" target="_blank" rel="noopener noreferrer">IAM y administración → Cuotas</a> usa la barra <strong>Filtro</strong> de la tabla (no <code>Ctrl+F</code>), busca <code>GPUS_ALL_REGIONS</code>, haz clic en <strong>⋮ → Editar cuota → <code>1</code></strong> y envía <em>(para A100 pide también <code>NVIDIA_A100_GPUS</code>)</em>.</li>
-                <li><strong>Conectar y crear:</strong> pulsa <strong>Conectar cuenta Google Cloud</strong> → <strong>Comprobar cuota</strong> → <strong>Crear VM</strong> → <strong>Encender GPU Nube</strong>.</li>
+                <li><strong>Conectar y crear:</strong> pulsa <strong>Conectar</strong> → <strong>Verificar cuota</strong> → <strong>Crear mi GPU</strong> → <strong>▶ Encender GPU</strong>.</li>
               </ol>
             </div>
           </details>
 
           <div class="v3-step-card">
-            <div class="v3-step-title">1. CONECTAR CUENTA GOOGLE CLOUD</div>
+            <div class="v3-step-title">1. CUENTA</div>
             <div class="cloud-auth-row">
               <span id="cloud-gcp-account" class="hint">Cuenta GCP: verificando...</span>
               <div class="cloud-actions-row">
-                <button id="btn-cloud-gcp-auth" type="button">Conectar cuenta Google Cloud</button>
-                <button id="btn-cloud-gcp-quota" type="button">Comprobar cuota</button>
+                <button id="btn-cloud-gcp-auth" type="button">Conectar</button>
+                <button id="btn-cloud-gcp-quota" type="button">Verificar cuota</button>
               </div>
             </div>
           </div>
 
           <div class="v3-step-card">
-            <div class="v3-step-title">2. TU TARJETA GPU (NVIDIA L4 24 GB)</div>
+            <div class="v3-step-title">2. CONTROL DE GPU</div>
             <div class="cloud-actions-row v3-primary-actions">
-              <button id="btn-cloud-gcp-start" type="button" class="primary v3-btn-lg">Encender GPU Nube</button>
-              <button id="btn-cloud-gcp-stop" type="button" class="danger v3-btn-lg">Apagar GPU · $0/h</button>
-              <button id="btn-cloud-gcp-create" type="button">Crear VM</button>
+              <button id="btn-cloud-gcp-start" type="button" class="primary v3-btn-lg">▶ Encender GPU</button>
+              <button id="btn-cloud-gcp-stop" type="button" class="danger v3-btn-lg">■ Apagar ($0/h)</button>
+              <button id="btn-cloud-gcp-create" type="button">Crear mi GPU</button>
             </div>
             <details class="v3-advanced">
-              <summary>Configuración avanzada (Proyecto, Zona, Máquina, Auto-apagado)</summary>
+              <summary>Configuración avanzada</summary>
               <div class="cloud-modal-grid">
                 <label>Proyecto GCP <input id="cloud-gcp-project" type="text" value="" placeholder="tu-proyecto-gcp"></label>
                 <label>Zona <input id="cloud-gcp-zone" type="text" value="us-east4-a"></label>
@@ -2514,17 +2535,25 @@
                 <label>Auto-apagado (min) <input id="cloud-gcp-idle" type="number" min="5" max="240" value="20"></label>
               </div>
               <div class="cloud-actions-row">
-                <button id="btn-cloud-gcp-save" type="button">Guardar configuracion</button>
+                <button id="btn-cloud-gcp-save" type="button">Guardar configuración</button>
               </div>
             </details>
           </div>
         </div>
 
         <div id="cloud-pane-runpod" class="cloud-pane hidden">
+          <div id="runpod-stepper" class="v3-stepper">
+            <div class="v3-step-pill" data-step="account"><span>1</span> Cuenta</div>
+            <div class="v3-step-line"></div>
+            <div class="v3-step-pill" data-step="vm"><span>2</span> GPU lista</div>
+            <div class="v3-step-line"></div>
+            <div class="v3-step-pill" data-step="online"><span>3</span> Encendida</div>
+          </div>
+
           <div class="v3-step-card">
-            <div class="v3-step-title">1. CUENTA Y API KEY</div>
+            <div class="v3-step-title">1. CUENTA</div>
             <div class="cloud-auth-row">
-              <span id="cloud-runpod-balance" class="hint">RunPod: pega tu API Key (guardada solo en local)</span>
+              <span id="cloud-runpod-balance" class="hint">Pega tu API Key (guardada solo en local)</span>
               <div class="v3-link-with-tip">
                 <a href="https://runpod.io?ref=uej2wj1l" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear cuenta RunPod</a>
                 <span class="v3-tip-badge" tabindex="0" aria-label="Información del enlace de apoyo" data-tip="Enlace de apoyo al desarrollador: te cuesta exactamente lo mismo y recibes un bono de $5–$500 al cargar $10 en RunPod.">!</span>
@@ -2536,20 +2565,20 @@
               </label>
             </div>
             <div class="cloud-actions-row">
-              <button id="btn-cloud-runpod-validate" type="button">Validar API Key</button>
+              <button id="btn-cloud-runpod-validate" type="button">Conectar</button>
             </div>
           </div>
 
           <div class="v3-step-card">
-            <div class="v3-step-title">2. CONTROL DE POD</div>
+            <div class="v3-step-title">2. CONTROL DE GPU</div>
             <div class="cloud-actions-row v3-primary-actions">
-              <button id="btn-cloud-runpod-start" type="button" class="primary v3-btn-lg">Encender / Crear Pod</button>
-              <button id="btn-cloud-runpod-stop" type="button" class="danger v3-btn-lg">Apagar Pod ($0/h)</button>
+              <button id="btn-cloud-runpod-start" type="button" class="primary v3-btn-lg">▶ Encender GPU</button>
+              <button id="btn-cloud-runpod-stop" type="button" class="danger v3-btn-lg">■ Apagar ($0/h)</button>
             </div>
             <details class="v3-advanced">
               <summary>Opciones de Pod (ID / GPU)</summary>
               <div class="cloud-modal-grid">
-                <label>Pod ID (vacio = crear nuevo)
+                <label>Pod ID (vacío = crear nuevo)
                   <input id="cloud-runpod-pod" type="text" placeholder="ej. abc123xyz">
                 </label>
                 <label>GPU
@@ -2566,25 +2595,25 @@
 
         <div id="cloud-pane-remote" class="cloud-pane hidden">
           <div class="v3-step-card">
-            <div class="v3-step-title">1. SERVIDOR COMFYUI REMOTO</div>
+            <div class="v3-step-title">1. CONEXIÓN DIRECTA</div>
             <div class="cloud-auth-row">
-              <span class="hint">Vast.ai, Colab o ComfyUI en red</span>
+              <span class="hint">Vast.ai, Colab o servidor propio</span>
               <div class="v3-link-with-tip">
                 <a href="https://cloud.vast.ai/?ref_id=919189" target="_blank" rel="noopener noreferrer" class="topbar-btn">Crear cuenta Vast.ai</a>
                 <span class="v3-tip-badge" tabindex="0" aria-label="Información del enlace de apoyo" data-tip="Enlace de apoyo al desarrollador: te cuesta exactamente lo mismo y ayuda a mantener WaifuStudio gratis.">!</span>
               </div>
             </div>
             <div class="cloud-modal-grid">
-              <label class="cloud-full">URL ComfyUI remota
+              <label class="cloud-full">Dirección del servidor
                 <input id="cloud-remote-url" type="url" placeholder="https://pod-8188.proxy.runpod.net">
               </label>
-              <label class="cloud-full">Header Authorization (opcional)
+              <label class="cloud-full">Clave de acceso (opcional)
                 <input id="cloud-remote-auth" type="password" placeholder="Bearer ...">
               </label>
             </div>
             <div class="cloud-actions-row">
-              <button id="btn-cloud-remote-probe" type="button">Probar conexión</button>
-              <button id="btn-cloud-remote-apply" type="button" class="primary">Activar Engine Remoto</button>
+              <button id="btn-cloud-remote-probe" type="button">Probar</button>
+              <button id="btn-cloud-remote-apply" type="button" class="primary">Conectar</button>
             </div>
           </div>
         </div>
