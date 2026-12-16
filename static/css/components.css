@@ -3207,6 +3207,20 @@ html[data-theme="light"] .cloud-quick-stop {
   gap: 0.5rem;
   margin-left: auto;
 }
+.v3-default-mode-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3-default-mode-wrap select {
+  width: auto;
+  min-width: 120px;
+  padding: 0.28rem 0.5rem;
+  font-size: 0.8rem;
+}
 .v3-modal-body {
   padding: 1.15rem 1.25rem;
   display: flex;

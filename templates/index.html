@@ -2425,6 +2425,15 @@
       <div class="modal-header">
         <h2 id="cloud-gpu-modal-title">Motor GPU (Local / Mi Nube Privada)</h2>
         <div class="v3-modal-header-actions">
+          <label class="v3-default-mode-wrap" title="Modo de GPU predeterminado (Standby, no enciende la VM)">
+            <span>Activo:</span>
+            <select id="cloud-default-mode" aria-label="Modo de GPU predeterminado">
+              <option value="local">Local</option>
+              <option value="gcp">Google Cloud</option>
+              <option value="runpod">RunPod</option>
+              <option value="remote">Vast.ai / URL</option>
+            </select>
+          </label>
           <button id="btn-open-cloud-wizard" type="button" class="topbar-btn">Asistente</button>
           <button id="btn-cloud-gpu-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
         </div>

@@ -141,6 +141,7 @@ function renderStatus(data) {
       $("cloud-gcp-account").textContent = "Cuenta GCP: no conectada (usa el boton para iniciar sesion)";
     }
   }
+  if ($("cloud-default-mode")) $("cloud-default-mode").value = cfg.mode || "local";
   if ($("cloud-gcp-project")) $("cloud-gcp-project").value = cfg.project_id || "";
   if ($("cloud-gcp-zone")) $("cloud-gcp-zone").value = cfg.zone || "us-east4-c";
   if ($("cloud-gcp-instance")) $("cloud-gcp-instance").value = cfg.instance_name || "waifu-gpu-l4";
@@ -226,6 +227,30 @@ export function initCloudGpu() {
 
   document.querySelectorAll(".cloud-mode-btn").forEach((btn) => {
     btn.addEventListener("click", () => showPane(btn.dataset.cloudMode || "local"));
+  });
+
+  $("cloud-default-mode")?.addEventListener("change", async (e) => {
+    const mode = e.target.value || "local";
+    const res = await fetch("/api/cloud/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setFeedback(data.error || "Error cambiando modo predeterminado", true);
+      return;
+    }
+    if (mode === "local") {
+      await fetch("/api/cloud/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: "local" }),
+      });
+    }
+    showPane(mode);
+    await refreshCloudStatus(false);
+    setFeedback(`Modo predeterminado cambiado a ${mode.toUpperCase()} (Standby, $0/h).`);
   });
 
   on("btn-cloud-use-local", "click", async () => {
