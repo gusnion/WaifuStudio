@@ -3171,8 +3171,22 @@ input[type="checkbox"] {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: 0.6rem;
-  flex-wrap: wrap;
+  gap: 0.75rem;
+  flex-wrap: nowrap;
+}
+.cloud-auth-row > .hint {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.cloud-auth-row > .cloud-actions-row,
+.cloud-auth-row > a.topbar-btn {
+  flex-shrink: 0;
+}
+@media (max-width: 560px) {
+  .cloud-auth-row {
+    flex-wrap: wrap;
+  }
 }
 .cloud-quick-stop {
   border-color: color-mix(in srgb, var(--error) 55%, transparent) !important;
@@ -3206,6 +3220,7 @@ html[data-theme="light"] .cloud-quick-stop {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
+  overflow: visible;
 }
 .v3-step-card p.hint { margin: 0; }
 .v3-step-title {
@@ -3244,6 +3259,8 @@ html[data-theme="light"] .cloud-quick-stop {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
+  flex-shrink: 0;
+  margin-left: auto;
 }
 a.topbar-btn { text-decoration: none; }
 .v3-tip-badge {
@@ -3274,7 +3291,7 @@ a.topbar-btn { text-decoration: none; }
   bottom: calc(100% + 8px);
   right: 0;
   width: max-content;
-  max-width: 260px;
+  max-width: min(260px, 70vw);
   padding: 0.5rem 0.65rem;
   border-radius: 8px;
   background: var(--panel);
