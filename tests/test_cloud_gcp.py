@@ -107,6 +107,69 @@ class CloudGcpTests(unittest.TestCase):
         self.assertEqual(m.json()["mode"], "remote")
         self.assertTrue(app.state.engine.is_remote)
 
+    def test_configured_gpu_spec_standby_and_status(self) -> None:
+        mgr = CloudManager(self.cfg.data_dir)
+        self.assertEqual(mgr.configured_gpu_spec()["provider"], "local")
+        mgr.save({"mode": "gcp", "machine_type": "n1-standard-4-t4"})
+        self.assertEqual(mgr.configured_gpu_spec(), {"provider": "gcp", "name": "NVIDIA T4", "vram_gb": 16.0})
+        mgr.save({"mode": "gcp", "machine_type": "g2-standard-8"})
+        self.assertEqual(mgr.configured_gpu_spec(), {"provider": "gcp", "name": "NVIDIA L4", "vram_gb": 24.0})
+        mgr.save({"mode": "gcp", "machine_type": "a2-highgpu-1g"})
+        self.assertEqual(mgr.configured_gpu_spec(), {"provider": "gcp", "name": "NVIDIA A100 40GB", "vram_gb": 40.0})
+        mgr.save({"mode": "gcp", "machine_type": "a2-ultragpu-1g"})
+        self.assertEqual(mgr.configured_gpu_spec(), {"provider": "gcp", "name": "NVIDIA A100 80GB", "vram_gb": 80.0})
+        mgr.save({"mode": "runpod", "runpod_gpu_type": "NVIDIA L40S"})
+        self.assertEqual(mgr.configured_gpu_spec(), {"provider": "runpod", "name": "NVIDIA L40S", "vram_gb": 48.0})
+
+        def offline_transport(method, path, body, headers, timeout):
+            raise OSError("connection refused")
+
+        mgr.save({"mode": "gcp", "machine_type": "g2-standard-12"})
+        app = create_app(config=self.cfg)
+        app.state.cloud_manager = mgr
+        app.state.engine = ComfyEngine(self.cfg, transport=offline_transport)
+        client = TestClient(app)
+        r = client.get("/api/cloud/status")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertFalse(data["engine"]["online"])
+        self.assertEqual(data["configured_gpu"], {"provider": "gcp", "name": "NVIDIA L4", "vram_gb": 24.0})
+
+    def test_ensure_engine_ready_wakes_gcp_standby(self) -> None:
+        dummy_proc = _DummyProc()
+        online_flag = {"online": False}
+
+        def fake_run(cmd: list[str]) -> subprocess.CompletedProcess:
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+        def fake_popen(cmd: list[str]):
+            online_flag["online"] = True
+            return dummy_proc
+
+        def transport(method, path, body, headers, timeout):
+            if online_flag["online"] and path == "/system_stats":
+                return 200, json.dumps({
+                    "devices": [{"name": "NVIDIA L4", "vram_total": 24 * 1024**3, "vram_free": 22 * 1024**3}]
+                }).encode("utf-8")
+            raise OSError("offline")
+
+        mgr = CloudManager(self.cfg.data_dir, run_fn=fake_run, popen_fn=fake_popen)
+        mgr.save({"mode": "gcp", "project_id": "demo-gcp-project", "machine_type": "g2-standard-8"})
+        eng = ComfyEngine(self.cfg, transport=transport)
+        app = create_app(config=self.cfg)
+        app.state.cloud_manager = mgr
+        app.state.engine = eng
+        client = TestClient(app)
+
+        with patch.object(CloudManager, "gcloud_path", return_value="/usr/bin/gcloud"):
+            r = client.post("/api/cloud/ensure_ready", json={"auto_wake_idle_min": 5})
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body["ok"])
+        self.assertTrue(body["woke"])
+        self.assertEqual(body["idle_min"], 5)
+        self.assertIn("5 min", body["message"])
+
 
 if __name__ == "__main__":
     unittest.main()

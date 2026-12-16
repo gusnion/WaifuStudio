@@ -20,6 +20,7 @@ import {
   setVideoProgress,
 } from "../dom.js";
 import { api, postJson, putJson, pollJob, cancelJob, enqueueJobs } from "../api.js";
+import { ensureCloudReadyForGenerate } from "../components/cloud_gpu.js";
 import { ResolutionKit } from "../components/resolution_kit.js";
 import {
   collectPromptZoneTags,
@@ -671,6 +672,7 @@ async function generate() {
   if (btn) btn.disabled = true;
   setStatus("Encolando...");
   try {
+    await ensureCloudReadyForGenerate((msg) => setStatus(msg));
     const data = await postJson("/api/generate", payload);
     const ids = Array.isArray(data.job_ids) && data.job_ids.length ? data.job_ids : [data.job_id];
     reloadImageViewerFirstPage().catch(() => {});

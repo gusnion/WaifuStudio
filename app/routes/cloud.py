@@ -46,6 +46,7 @@ async def api_cloud_status(request: Request, check_vm: bool = False) -> dict:
     return {
         "ok": True,
         "config": mgr.config.to_public_dict(),
+        "configured_gpu": mgr.configured_gpu_spec(),
         "is_remote": bool(getattr(eng, "is_remote", False)),
         "active_url": str(getattr(eng, "base_url", DEFAULT_COMFY_URL)),
         "tunnel_active": mgr.tunnel_alive(),
@@ -111,6 +112,59 @@ async def api_cloud_start(request: Request):
     try:
         return await asyncio.to_thread(mgr.start_vm_and_tunnel, eng)
     except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+
+
+@router.post("/api/cloud/ensure_ready")
+async def api_cloud_ensure_ready(request: Request):
+    mgr = _manager(request)
+    eng = getattr(request.app.state, "engine", None)
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    try:
+        idle_min = max(1, int((payload or {}).get("auto_wake_idle_min") or 5))
+    except (TypeError, ValueError):
+        idle_min = 5
+
+    if mgr.config.mode == "runpod":
+        gpu_info = await asyncio.to_thread(extract_gpu_summary, eng)
+        if gpu_info.get("online"):
+            return {"ok": True, "woke": False, "idle_min": mgr.config.idle_shutdown_min}
+        api_key = str(mgr.config.runpod_api_key or "").strip()
+        if not api_key:
+            return JSONResponse(status_code=503, content={"error": "Configura tu RunPod API Key primero"})
+        pod_id = str(mgr.config.runpod_pod_id or "").strip()
+        gpu_type = str(mgr.config.runpod_gpu_type or DEFAULT_RUNPOD_GPU).strip()
+        try:
+            client = RunPodClient(api_key)
+            if pod_id:
+                res = await asyncio.to_thread(client.start_pod, pod_id)
+            else:
+                res = await asyncio.to_thread(client.create_pod, gpu_type=gpu_type)
+                pod_id = res["pod_id"]
+                mgr.save({"runpod_pod_id": pod_id})
+            proxy = res.get("proxy_url") or runpod_proxy_url(pod_id)
+            if eng is not None and hasattr(eng, "reconfigure"):
+                eng.reconfigure(proxy, is_remote=True)
+            for _ in range(22):
+                info = await asyncio.to_thread(extract_gpu_summary, eng)
+                if info.get("online"):
+                    return {
+                        "ok": True,
+                        "woke": True,
+                        "idle_min": idle_min,
+                        "message": f"Pod RunPod activado automáticamente (auto-apagado de seguridad en {idle_min} min)",
+                    }
+                await asyncio.sleep(2.0)
+            return JSONResponse(status_code=503, content={"error": "El Pod RunPod arrancó, pero ComfyUI aún no responde tras esperar."})
+        except Exception as exc:
+            return JSONResponse(status_code=503, content={"error": str(exc)})
+
+    try:
+        return await asyncio.to_thread(mgr.ensure_engine_ready, eng, auto_wake_idle_min=idle_min)
+    except (RuntimeError, ValueError) as exc:
         return JSONResponse(status_code=503, content={"error": str(exc)})
 
 

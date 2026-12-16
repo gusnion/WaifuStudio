@@ -27,6 +27,10 @@ def _active_vram_gb(request: Request) -> tuple[float | None, str]:
     summary = extract_gpu_summary(eng)
     if summary.get("online") and summary.get("gpu"):
         return float(summary["gpu"]["vram_total_gb"]), str(summary["gpu"]["name"])
+    mgr = getattr(request.app.state, "cloud_manager", None) or CloudManager(request.app.state.config.data_dir)
+    if mgr.config.mode in ("gcp", "runpod"):
+        spec = mgr.configured_gpu_spec()
+        return spec.get("vram_gb"), f'{spec["provider"].upper()} · {spec["name"]} (Standby)'
     local_vram = detect_local_vram_gb()
     return local_vram, ("GPU Local" if local_vram else "Sin GPU")
 

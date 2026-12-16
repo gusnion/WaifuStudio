@@ -3125,6 +3125,8 @@ input[type="checkbox"] {
 }
 .cloud-gpu-dot.is-online { background: #3dd68c; }
 .cloud-gpu-dot.is-remote.is-online { background: #4ea1ff; }
+.cloud-gpu-dot.is-standby { background: #f6c445; }
+html[data-theme="light"] .cloud-gpu-dot.is-standby { background: #b26a00; }
 .cloud-gpu-modal-content { max-width: 660px; width: 92vw; }
 .cloud-gpu-summary {
   padding: 0.65rem 0.85rem;

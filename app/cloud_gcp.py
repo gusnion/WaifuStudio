@@ -466,6 +466,53 @@ class CloudManager:
                 engine.reconfigure(target, is_remote=True, auth_header=cfg.remote_auth)
         return {"ok": True, "mode": cfg.mode, "comfy_url": target}
 
+    def configured_gpu_spec(self) -> dict[str, Any]:
+        mode = self.config.mode
+        if mode == "gcp":
+            mt = str(self.config.machine_type or "")
+            if mt == "n1-standard-4-t4":
+                return {"provider": "gcp", "name": "NVIDIA T4", "vram_gb": 16.0}
+            if mt == "a2-highgpu-1g":
+                return {"provider": "gcp", "name": "NVIDIA A100 40GB", "vram_gb": 40.0}
+            if mt == "a2-ultragpu-1g":
+                return {"provider": "gcp", "name": "NVIDIA A100 80GB", "vram_gb": 80.0}
+            return {"provider": "gcp", "name": "NVIDIA L4", "vram_gb": 24.0}
+        if mode == "runpod":
+            gpu = str(self.config.runpod_gpu_type or "NVIDIA GeForce RTX 4090").strip()
+            upper = gpu.upper()
+            vram = 48.0 if "L40S" in upper else 24.0
+            return {"provider": "runpod", "name": gpu or "NVIDIA GeForce RTX 4090", "vram_gb": vram}
+        if mode == "remote":
+            return {"provider": "remote", "name": "GPU Remota", "vram_gb": None}
+        return {"provider": "local", "name": "GPU Local", "vram_gb": None}
+
+    def ensure_engine_ready(
+        self,
+        engine: Any,
+        *,
+        auto_wake_idle_min: int = 5,
+        wait_s: float = 45.0,
+    ) -> dict[str, Any]:
+        if self.config.mode == "local" or extract_gpu_summary(engine).get("online"):
+            return {"ok": True, "woke": False, "idle_min": self.config.idle_shutdown_min}
+        if self.config.mode == "gcp":
+            self.start_vm_and_tunnel(engine)
+            deadline = time.monotonic() + max(0.0, float(wait_s))
+            while True:
+                if extract_gpu_summary(engine).get("online"):
+                    return {
+                        "ok": True,
+                        "woke": True,
+                        "idle_min": auto_wake_idle_min,
+                        "message": f"GPU Nube activada automáticamente (auto-apagado de seguridad en {auto_wake_idle_min} min)",
+                    }
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    break
+                time.sleep(min(2.0, rem))
+            raise RuntimeError("La VM GCP arrancó, pero ComfyUI aún no responde tras esperar. Reintenta en unos segundos.")
+        raise RuntimeError(f"El motor {self.config.mode} no esta conectado")
+
     def session_metrics(self) -> dict[str, Any]:
         rate = _HOURLY_RATES_USD.get(
             (self.config.machine_type, self.config.provisioning_model), 0.36

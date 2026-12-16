@@ -9,7 +9,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from app.cloud_gcp import CloudManager
 from app.config import EngineConfig
+from app.engine import ComfyEngine
 from app.model_hub import ModelHub, evaluate_fit
 from app.server import create_app
 
@@ -85,6 +87,27 @@ class ModelHubTests(unittest.TestCase):
         c = client.put("/api/hub/config", json={"hf_token": "hf_demo"})
         self.assertEqual(c.status_code, 200)
         self.assertTrue(c.json()["has_hf_token"])
+
+    def test_api_hub_featured_uses_configured_cloud_gpu_in_standby(self) -> None:
+        def offline_transport(method, path, body, headers, timeout):
+            raise OSError("vm off")
+
+        mgr = CloudManager(self.cfg.data_dir)
+        mgr.save({"mode": "gcp", "machine_type": "g2-standard-12"})
+        app = create_app(config=self.cfg)
+        app.state.cloud_manager = mgr
+        app.state.engine = ComfyEngine(self.cfg, transport=offline_transport)
+        client = TestClient(app)
+
+        r = client.get("/api/hub/featured")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data["vram_gb"], 24.0)
+        self.assertEqual(data["gpu_name"], "GCP · NVIDIA L4 (Standby)")
+        by_id = {p["id"]: p for p in data["packs"]}
+        self.assertEqual(by_id["animagine-xl-4.0"]["fit"]["level"], "optimal")
+        self.assertEqual(by_id["minimax-h3-fp8"]["fit"]["level"], "offload")
+        self.assertFalse(by_id["minimax-h3-fp8"]["fit"]["recommend_cloud"])
 
 
 if __name__ == "__main__":

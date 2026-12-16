@@ -79,13 +79,26 @@ function renderStatus(data) {
     : "";
   const gpuShort = gpu ? `${cleanGpuName} ${gpu.vram_total_gb}GB` : (online ? "Online" : "Offline");
 
+  const spec = data?.configured_gpu || {};
+  const isStandby = !online && (mode === "gcp" || mode === "runpod");
+  const cleanSpecName = String(spec.name || "GPU")
+    .replace(/NVIDIA\s+GeForce\s+/i, "")
+    .replace(/NVIDIA\s+/i, "")
+    .trim();
+  const standbyShort = spec.name
+    ? (/\d+\s*GB/i.test(cleanSpecName) || !spec.vram_gb
+        ? `${cleanSpecName} (Standby)`
+        : `${cleanSpecName} ${spec.vram_gb}GB (Standby)`)
+    : "Standby";
+
   if (dot) {
     dot.classList.toggle("is-online", online);
     dot.classList.toggle("is-remote", Boolean(data?.is_remote));
+    dot.classList.toggle("is-standby", isStandby);
   }
   if (label) {
     const prefix = mode === "gcp" ? "GCP" : (mode === "runpod" ? "RunPod" : (mode === "remote" ? "Nube" : "Local"));
-    label.textContent = `${prefix}: ${gpuShort}`;
+    label.textContent = isStandby ? `${prefix}: ${standbyShort}` : `${prefix}: ${gpuShort}`;
   }
   const quickStop = $("btn-cloud-quick-stop");
   if (quickStop) {
@@ -96,9 +109,9 @@ function renderStatus(data) {
     if (!online) {
       if (mode === "gcp") {
         const vmState = vm.vm_state && vm.vm_state !== "UNKNOWN" ? ` · VM: ${vm.vm_state}` : "";
-        summary.textContent = `Google Cloud desconectado · Pulsa Encender GPU Nube para iniciar tu L4${vmState}`;
+        summary.textContent = `Google Cloud en Standby (${standbyShort}) · Se encenderá al pulsar Generar o pulsa Encender GPU Nube${vmState}`;
       } else if (mode === "runpod") {
-        summary.textContent = "RunPod desconectado · Valida tu API Key o enciende tu Pod";
+        summary.textContent = `RunPod en Standby (${standbyShort}) · Valida tu API Key o pulsa Generar / Encender Pod`;
       } else if (mode === "remote") {
         summary.textContent = "Servidor remoto desconectado · Comprueba la URL de ComfyUI";
       } else {
@@ -152,6 +165,30 @@ export async function refreshCloudStatus(checkVm = false) {
   } catch {
     return null;
   }
+}
+
+export async function ensureCloudReadyForGenerate(onStatus) {
+  let status = currentStatus;
+  if (!status || status?.config?.mode === "gcp" || status?.config?.mode === "runpod") {
+    status = await refreshCloudStatus(false);
+  }
+  const mode = status?.config?.mode || "local";
+  const online = Boolean(status?.engine?.online);
+  if ((mode === "gcp" || mode === "runpod") && !online) {
+    onStatus?.("Encendiendo tu GPU Nube (auto-apagado de seguridad en 5 min)... espera ~30 s");
+    const res = await fetch("/api/cloud/ensure_ready", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ auto_wake_idle_min: 5 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || "No se pudo despertar la GPU Nube");
+    }
+    await refreshCloudStatus(false);
+    onStatus?.(data.message || "GPU Nube lista. Generando...");
+  }
+  return true;
 }
 
 export function closeCloudModal() {
@@ -303,11 +340,11 @@ export function initCloudGpu() {
     const res = await fetch("/api/cloud/config", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(collectGcpConfig()),
+      body: JSON.stringify({ ...collectGcpConfig(), mode: "gcp" }),
     });
     const data = await res.json();
     if (!res.ok) return setFeedback(data.error || "Error guardando config", true);
-    setFeedback("Configuracion GCP guardada.");
+    setFeedback("Configuracion GCP guardada · Modo GCP activo en Standby (sin coste hasta encender o generar).");
     await refreshCloudStatus(true);
   });
 
