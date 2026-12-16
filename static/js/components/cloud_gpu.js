@@ -37,6 +37,7 @@ function setFeedback(text, isError = false) {
 
 function showPane(mode) {
   selectedPane = mode;
+  setFeedback("");
   for (const m of ["local", "gcp", "runpod", "remote"]) {
     const pane = $(`cloud-pane-${m}`);
     if (pane) pane.classList.toggle("hidden", m !== mode);

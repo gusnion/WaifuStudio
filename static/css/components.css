@@ -3240,6 +3240,68 @@ html[data-theme="light"] .cloud-quick-stop {
   min-height: 1.1rem;
   font-size: 0.83rem;
 }
+.v3-link-with-tip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+a.topbar-btn { text-decoration: none; }
+.v3-tip-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--accent);
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  flex-shrink: 0;
+}
+.v3-tip-badge:hover,
+.v3-tip-badge:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.v3-tip-badge::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: 260px;
+  padding: 0.5rem 0.65rem;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  font-size: 0.76rem;
+  font-weight: 400;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: left;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.14s ease, transform 0.14s ease, visibility 0.14s ease;
+  z-index: 1300;
+}
+.v3-tip-badge:hover::after,
+.v3-tip-badge:focus::after {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+html[data-theme="light"] .v3-tip-badge::after {
+  box-shadow: 0 8px 20px rgba(30, 35, 50, 0.14);
+}
 .cloud-wizard-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
