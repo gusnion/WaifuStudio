@@ -17,6 +17,7 @@ from app.addons import (
     set_addon_enabled,
 )
 from app.engine import EngineError
+from app.packs import delete_pack, import_pack_zip, list_packs
 
 router = APIRouter()
 
@@ -97,4 +98,24 @@ async def api_addon_delete(request: Request, addon_id: str) -> Any:
 @router.get("/api/video/engines")
 async def api_video_engines(request: Request) -> dict:
     return {"engines": list_video_engines(request.app.state.config.data_dir)}
+
+
+@router.get("/api/packs")
+async def api_packs(request: Request) -> dict:
+    return {"ok": True, "packs": list_packs(request.app.state.config.data_dir)}
+
+
+@router.post("/api/packs/import")
+async def api_packs_import(request: Request):
+    raw = await request.body()
+    pack = import_pack_zip(request.app.state.config.data_dir, raw)
+    return {"ok": True, "pack": pack}
+
+
+@router.delete("/api/packs/{pack_id}")
+async def api_packs_delete(request: Request, pack_id: str):
+    deleted = delete_pack(request.app.state.config.data_dir, pack_id)
+    if not deleted:
+        return JSONResponse(status_code=404, content={"error": "pack no encontrado"})
+    return {"ok": True, "deleted": True, "id": pack_id}
 
