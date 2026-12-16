@@ -2370,10 +2370,17 @@ input[type="checkbox"] {
 }
 
 /* Social Panel (C-12) */
+#panel-social.active {
+  display: block;
+  overflow-y: auto;
+  height: 100%;
+  min-height: 0;
+  padding-bottom: 3rem;
+}
 .social-panel-container {
   max-width: 900px;
   margin: 2rem auto;
-  padding: 0 1.5rem;
+  padding: 0 1.5rem 2rem;
 }
 
 .social-header {
@@ -3244,21 +3251,35 @@ input[type="checkbox"] {
   opacity: 0.55;
   padding: 0.3rem 0.55rem 0.15rem;
 }
-.topbar-menu-item {
+.topbar-menu-item,
+#topbar-more-menu #btn-theme-toggle,
+#topbar-more-menu #btn-language-selector,
+#topbar-more-menu #btn-universal-reload {
   width: 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  justify-content: flex-start;
+  gap: 0.55rem;
   text-align: left;
-  padding: 0.48rem 0.6rem;
+  padding: 0.48rem 0.65rem;
   border-radius: 7px;
   border: none;
   background: transparent;
   color: inherit;
   font-size: 0.84rem;
+  line-height: 1.25;
   cursor: pointer;
 }
-.topbar-menu-item:hover, .topbar-menu-item.active {
+#topbar-more-menu .topbar-menu-item svg,
+#topbar-more-menu #btn-theme-toggle .theme-toggle-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.topbar-menu-item:hover, .topbar-menu-item.active,
+#topbar-more-menu #btn-theme-toggle:hover,
+#topbar-more-menu #btn-language-selector:hover {
   background: rgba(124, 92, 255, 0.16);
 }
 .topbar-menu-divider {
