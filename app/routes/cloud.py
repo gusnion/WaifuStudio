@@ -284,10 +284,9 @@ async def api_cloud_runpod_stop(request: Request):
         await asyncio.to_thread(client.stop_pod, pod_id)
     except Exception as exc:
         return JSONResponse(status_code=503, content={"error": str(exc)})
-    mgr.save({"mode": "local"})
     if eng is not None and hasattr(eng, "reconfigure"):
         eng.reconfigure(local_url, is_remote=False)
-    return {"ok": True, "mode": "local", "pod_stopped": True, "comfy_url": local_url}
+    return {"ok": True, "mode": mgr.config.mode, "pod_stopped": True, "comfy_url": local_url}
 
 
 @router.post("/api/cloud/wizard/complete")

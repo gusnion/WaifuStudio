@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -104,6 +105,50 @@ PROMPT_PROFILE_SYS_PROMPTS: dict[str, str] = {
     "qwen_edit": SYS_PROMPT_QWEN_EDIT,
     "animagine": SYS_PROMPT_ANIMAGINE,
 }
+
+SYS_PROMPT_BOORUNL = (
+    "You are a Danbooru tag converter. Convert the user's description into accurate, "
+    "concise, comma-separated Danbooru tags in English. Keep every requested detail, "
+    "never add unrequested subjects or NSFW tags unless explicitly requested, "
+    "and output ONLY the comma-separated tags."
+)
+
+_LEAKED_PROMPT_PHRASES = (
+    "always include sex",
+    "no censoring",
+    "no section labels",
+    "no prose",
+    "euphemism",
+)
+
+
+def _active_llm_name() -> str:
+    env_model = os.environ.get("WAIFU_LLM_MODEL", "").strip()
+    if env_model:
+        return env_model
+    try:
+        prompt_mod = sys.modules.get("app.routes.prompt")
+        mgr = getattr(prompt_mod, "_manager_instance", None) if prompt_mod is not None else None
+        if mgr is not None and getattr(mgr, "model_path", None):
+            return str(mgr.model_path)
+    except Exception:
+        pass
+    return ""
+
+
+def _strip_leaked_instructions(text: str) -> tuple[str, list[str]]:
+    kept: list[str] = []
+    leaked: list[str] = []
+    for part in str(text).split(","):
+        frag = part.strip()
+        if not frag:
+            continue
+        low = frag.lower()
+        if any(phrase in low for phrase in _LEAKED_PROMPT_PHRASES):
+            leaked.append(frag)
+            continue
+        kept.append(frag)
+    return ", ".join(kept), leaked
 
 
 def get_sys_prompt(prompt_profile: str | None = None) -> str:
@@ -582,6 +627,8 @@ def enhance(
         "sdxl_natural",
         "qwen_edit",
     )
+    if is_tag_profile and "boorunl" in _active_llm_name().lower():
+        sys_prompt = SYS_PROMPT_BOORUNL
 
     lines = [text]
     if rating:
@@ -651,11 +698,12 @@ def enhance(
 
     if is_tag_profile:
         tag_text = _normalize_tags(raw)
+        tag_text, leaked = _strip_leaked_instructions(tag_text)
         banned: list[str] = []
         if profile_key == "animagine":
             tag_text, banned = _strip_anima_tags(tag_text)
         validated, dropped = _validate_tags(tag_text)
-        dropped = banned + dropped
+        dropped = leaked + banned + dropped
         prepared = _enforce_rating(validated, rating)
         positive, negative = apply_preprompt(prepared, family=family, name=preprompt)
         positive = canonical_order(positive)

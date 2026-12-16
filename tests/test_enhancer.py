@@ -671,6 +671,21 @@ class StrengthPresetTests(unittest.TestCase):
         self.assertEqual(len(llm.calls), 1)
         self.assertIn("instruccion:", llm.calls[0][1])
 
+    def test_boorunl_usa_system_prompt_limpio_y_filtra_frases_filtradas(self):
+        llm = CapturingLLM(
+            "1girl, always include sex, smile, no censoring, euphemism, long hair"
+        )
+        with mock.patch.dict(os.environ, {"WAIFU_LLM_MODEL": "/tmp/BooruNL-0.8B-Q4_K_M.gguf"}):
+            result = enhance("a smiling girl", llm=llm)
+        sys_used = llm.calls[0]["system"]
+        self.assertIn("Danbooru tag converter", sys_used)
+        self.assertNotIn("always include sex", sys_used.lower())
+        self.assertNotIn("euphemism", sys_used.lower())
+        self.assertNotIn("always include sex", result["positive"].lower())
+        self.assertNotIn("no censoring", result["positive"].lower())
+        self.assertNotIn("euphemism", result["positive"].lower())
+        self.assertIn("always include sex", result["dropped"])
+
 
 class LoadLocalLlmTests(unittest.TestCase):
     def test_archivo_ausente_lanza_engine_error_sin_importar_llama(self):

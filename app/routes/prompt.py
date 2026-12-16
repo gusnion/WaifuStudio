@@ -267,7 +267,7 @@ async def api_enhance(request: Request, payload: dict = Body(...)) -> Any:
     if llm is None:
         return JSONResponse(status_code=503, content={"error": "LLM no disponible"})
     result = enhance_prompt(
-        str(payload.get("text") or ""),
+        str(payload.get("text") or payload.get("prompt") or payload.get("user_text") or ""),
         family=family,
         preprompt=preprompt,
         rating=rating,

@@ -423,12 +423,11 @@ class CloudManager:
             stopped = proc.returncode == 0
             if not stopped:
                 detail = (proc.stderr or proc.stdout or "").strip()[:300]
-        self.save({"mode": "local"})
         if engine is not None and hasattr(engine, "reconfigure"):
             engine.reconfigure(local_url, is_remote=False)
         return {
             "ok": True,
-            "mode": "local",
+            "mode": self.config.mode,
             "vm_stopped": stopped,
             "detail": detail,
             "comfy_url": local_url,

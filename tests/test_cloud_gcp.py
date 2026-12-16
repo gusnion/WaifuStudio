@@ -80,6 +80,8 @@ class CloudGcpTests(unittest.TestCase):
             stop_res = mgr.stop_vm_and_tunnel(eng, "http://127.0.0.1:8288")
             self.assertTrue(stop_res["ok"])
             self.assertTrue(stop_res["vm_stopped"])
+            self.assertEqual(stop_res["mode"], "gcp")
+            self.assertEqual(mgr.config.mode, "gcp")
             self.assertFalse(eng.is_remote)
             self.assertFalse(mgr.tunnel_alive())
 
