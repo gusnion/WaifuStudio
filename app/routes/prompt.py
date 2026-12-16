@@ -44,12 +44,45 @@ _manager_lock = threading.Lock()
 _manager_instance: LlamaServerManager | None = None
 
 
+def _apply_saved_hub_llm(manager: LlamaServerManager) -> None:
+    """Si hub_config.json tiene un llm_active_model instalado, lo aplica al manager."""
+    try:
+        from app.config import load_config
+        from app.model_hub import FEATURED_LLMS, ModelHub
+
+        cfg = load_config()
+        hub = ModelHub(cfg.data_dir, cfg.comfy_models_dir)
+        active_id = hub.load_tokens().get("llm_active_model", "")
+        if not active_id:
+            return
+        llm = next((m for m in FEATURED_LLMS if m["id"] == active_id), None)
+        if not llm or not hub.is_pack_installed(llm["files"]):
+            return
+        gguf_path = None
+        mmproj_path = None
+        for f in llm["files"]:
+            fname = str(f.get("filename") or "")
+            sub = str(f.get("subdir") or "")
+            resolved = hub.resolve_installed_file(sub, fname)
+            if not resolved:
+                continue
+            if "mmproj" in fname.lower():
+                mmproj_path = resolved
+            elif fname.lower().endswith(".gguf") and gguf_path is None:
+                gguf_path = resolved
+        if gguf_path is not None:
+            manager.reconfigure(gguf_path, mmproj_path)
+    except Exception:
+        pass
+
+
 def _manager() -> LlamaServerManager:
     """Manager unico del `llama-server` gestionado (creado con `APP_ROOT`)."""
     global _manager_instance
     with _manager_lock:
         if _manager_instance is None:
             _manager_instance = LlamaServerManager(APP_ROOT)
+            _apply_saved_hub_llm(_manager_instance)
         return _manager_instance
 
 

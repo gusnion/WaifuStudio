@@ -469,6 +469,30 @@ class EnvSettingsTests(ManagerTestCase):
         manager = self.make_manager()
         self.assertEqual(manager.model_path, self.root / "mi-modelo.gguf")
 
+    def test_reconfigure_sin_mmproj_para_proceso_y_omite_flag(self):
+        self.make_tree()
+        proc = FakeProc(alive=True)
+        spawn = FakeSpawn(proc)
+        manager = self.make_manager(
+            probe_fn=FakeProbe(["offline", "ready", "offline", "ready"]),
+            spawn_fn=spawn,
+            poll_s=0.0,
+        )
+        manager.ensure()
+        self.assertEqual(proc.terminated, 0)
+
+        text_only_model = self.root / "text-only.gguf"
+        text_only_model.write_bytes(b"gguf")
+        manager.reconfigure(text_only_model, None)
+        self.assertEqual(proc.terminated, 1)
+        self.assertIsNone(manager.mmproj_path)
+        self.assertEqual(manager.missing_files(), [])
+
+        manager.ensure()
+        command, _handle = spawn.calls[1]
+        self.assertIn(str(text_only_model), command)
+        self.assertNotIn("--mmproj", command)
+
 
 class DefaultProbeTests(unittest.TestCase):
     @staticmethod

@@ -112,11 +112,18 @@ def _env_path(name: str, default: Path, root: Path) -> Path:
 def _default_spawn(command: list[str], log_handle: Any) -> Any:
     """Arranca el proceso con la salida al log; Popen con `CREATE_NO_WINDOW`."""
     creationflags = 0x08000000 if sys.platform == "win32" else 0
+    env = None
+    if sys.platform != "win32" and command:
+        lib_dir = str(Path(command[0]).parent)
+        env = os.environ.copy()
+        prev = env.get("LD_LIBRARY_PATH", "")
+        env["LD_LIBRARY_PATH"] = f"{lib_dir}:{prev}" if prev else lib_dir
     return subprocess.Popen(
         command,
         stdout=log_handle,
         stderr=subprocess.STDOUT,
         creationflags=creationflags,
+        env=env,
     )
 
 
@@ -199,11 +206,25 @@ class LlamaServerManager:
 
     def missing_files(self) -> list[Path]:
         """Rutas del runtime/modelo/mmproj que no existen."""
+        candidates = [self.server_path, self.model_path]
+        if self.mmproj_path is not None:
+            candidates.append(self.mmproj_path)
         return [
             path
-            for path in (self.server_path, self.model_path, self.mmproj_path)
+            for path in candidates
             if not Path(path).is_file()
         ]
+
+    def reconfigure(
+        self,
+        model_path: str | Path,
+        mmproj_path: str | Path | None = None,
+    ) -> None:
+        """Cambia el modelo (y mmproj opcional) en caliente, deteniendo el proceso previo."""
+        with self._lock:
+            self.stop()
+            self.model_path = Path(model_path)
+            self.mmproj_path = Path(mmproj_path) if mmproj_path is not None else None
 
     def installed(self) -> bool:
         """True si estan los tres archivos del servidor gestionado."""
@@ -344,12 +365,14 @@ class LlamaServerManager:
         return f"faltan archivos del servidor LLM:\n{lines}\ndescargalos con: {DOWNLOAD_HINT}"
 
     def _command(self) -> list[str]:
-        return [
+        cmd = [
             str(self.server_path),
             "-m",
             str(self.model_path),
-            "--mmproj",
-            str(self.mmproj_path),
+        ]
+        if self.mmproj_path is not None:
+            cmd.extend(["--mmproj", str(self.mmproj_path)])
+        cmd.extend([
             "-ngl",
             "0",
             "-c",
@@ -364,7 +387,8 @@ class LlamaServerManager:
             "127.0.0.1",
             "--port",
             str(self.port),
-        ]
+        ])
+        return cmd
 
     def _start(self) -> None:
         command = self._command()

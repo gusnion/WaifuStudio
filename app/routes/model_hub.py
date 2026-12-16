@@ -145,13 +145,18 @@ async def api_hub_llm_env(request: Request):
                 if not resolved:
                     continue
                 if "mmproj" in fname.lower():
-                    mmproj_path = str(resolved)
+                    mmproj_path = resolved
                 elif fname.lower().endswith(".gguf") and gguf_path is None:
-                    gguf_path = str(resolved)
-            if gguf_path:
-                os.environ["WAIFU_LLM_MODEL"] = gguf_path
-            if mmproj_path:
-                os.environ["WAIFU_LLM_MMPROJ"] = mmproj_path
+                    gguf_path = resolved
+            if gguf_path is not None:
+                os.environ["WAIFU_LLM_MODEL"] = str(gguf_path)
+                if mmproj_path is not None:
+                    os.environ["WAIFU_LLM_MMPROJ"] = str(mmproj_path)
+                else:
+                    os.environ.pop("WAIFU_LLM_MMPROJ", None)
+                from app.routes import prompt as prompt_routes
+
+                prompt_routes._get_manager().reconfigure(gguf_path, mmproj_path)
     return {"ok": True, **res}
 
 
