@@ -94,12 +94,21 @@ function familyCode(item) {
   return raw ? raw.toUpperCase().slice(0, 8) : "SDXL";
 }
 
-function renderThumb(item) {
+function renderCover(item, pillLabel, modelUrl) {
   const code = familyCode(item);
-  if (item?.thumbnail) {
-    return `<div class="hub-card-thumb"><img src="${esc(item.thumbnail)}" alt="" loading="lazy"></div>`;
-  }
-  return `<div class="hub-card-thumb is-badge"><span>${esc(code)}</span></div>`;
+  const media = item?.thumbnail
+    ? `<img src="${esc(item.thumbnail)}" alt="${esc(item.name || "")}" loading="lazy">`
+    : `<div class="hub-card-cover-badge"><span>${esc(code)}</span></div>`;
+  const mediaHtml = modelUrl
+    ? `<a class="hub-card-cover-link" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir ficha del modelo">${media}</a>`
+    : media;
+  return `
+    <div class="hub-card-cover">
+      ${mediaHtml}
+      <span class="hub-family-pill hub-cover-family">${esc(pillLabel)}</span>
+      <span class="hub-size-pill">${esc(item.size_gb)} GB</span>
+    </div>
+  `;
 }
 
 function bindCardEvents(container) {
@@ -143,22 +152,27 @@ async function loadFeatured() {
   box.innerHTML = (data.packs || [])
     .map((p) => {
       const code = familyCode(p);
+      const modelUrl = p.repo ? `https://huggingface.co/${p.repo}` : "";
+      const titleHtml = modelUrl
+        ? `<a class="hub-card-title" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir en HuggingFace">${esc(p.name)}</a>`
+        : `<span class="hub-card-title">${esc(p.name)}</span>`;
+      const viewBtn = modelUrl
+        ? `<a class="topbar-btn hub-view-link" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">Ver ↗</a>`
+        : "";
       return `
         <div class="hub-card">
-          ${renderThumb(p)}
+          ${renderCover(p, code, modelUrl)}
           <div class="hub-card-body">
-            <div class="hub-card-head">
-              <strong>${esc(p.name)}</strong>
-              <span class="hub-family-pill">${esc(code)}</span>
-              <span class="hub-card-meta">${esc(p.size_gb)} GB</span>
-            </div>
-            <p class="hint">${esc(p.description)}</p>
+            ${titleHtml}
+            <div class="hub-card-meta">${esc(p.repo || p.source || "huggingface")}</div>
+            <p class="hint hub-card-desc">${esc(p.description)}</p>
             <div class="hub-card-foot">
               ${fitBadge(p.fit)}
             </div>
           </div>
           <div class="hub-card-actions">
             <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>
+            ${viewBtn}
           </div>
         </div>
       `;
@@ -194,25 +208,32 @@ async function runSearch() {
       const canInstall = Boolean(it.download_url && it.filename);
       const code = familyCode(it);
       const pillLabel = it.base_model || code;
-      const triggers = it.triggers?.length ? `<p class="hint">Triggers: ${esc(it.triggers.slice(0, 4).join(", "))}</p>` : "";
-      const action = canInstall
+      const modelUrl = it.url || "";
+      const titleHtml = modelUrl
+        ? `<a class="hub-card-title" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir en ${esc(it.source)}">${esc(it.name)}</a>`
+        : `<span class="hub-card-title">${esc(it.name)}</span>`;
+      const metaText = `${Number(it.downloads || 0).toLocaleString()} dl${it.author ? ` · ${it.author}` : ""}`;
+      const triggers = it.triggers?.length
+        ? `<p class="hint hub-card-desc">Triggers: ${esc(it.triggers.slice(0, 4).join(", "))}</p>`
+        : "";
+      const viewBtn = modelUrl
+        ? `<a class="topbar-btn hub-view-link${canInstall ? "" : " is-full"}" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">${canInstall ? "Ver ↗" : `Ver en ${esc(it.source)} ↗`}</a>`
+        : "";
+      const installBtn = canInstall
         ? `<button type="button" class="hub-install-btn primary" data-label="${esc(it.name)}" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-url="${esc(it.download_url)}" data-target="${esc(target)}">Instalar</button>`
-        : `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" class="topbar-btn">Ver en ${esc(it.source)}</a>`;
+        : "";
       return `
         <div class="hub-card">
-          ${renderThumb(it)}
+          ${renderCover(it, pillLabel, modelUrl)}
           <div class="hub-card-body">
-            <div class="hub-card-head">
-              <strong>${esc(it.name)}</strong>
-              <span class="hub-family-pill">${esc(pillLabel)}</span>
-              <span class="hub-card-meta">${esc(it.size_gb)} GB · ${Number(it.downloads || 0).toLocaleString()} dl</span>
-            </div>
+            ${titleHtml}
+            <div class="hub-card-meta">${esc(metaText)}</div>
             ${triggers}
             <div class="hub-card-foot">
               ${fitBadge(it.fit)}
             </div>
           </div>
-          <div class="hub-card-actions">${action}</div>
+          <div class="hub-card-actions">${installBtn}${viewBtn}</div>
         </div>
       `;
     })
