@@ -155,6 +155,99 @@ FEATURED_PACKS: list[dict[str, Any]] = [
     },
 ]
 
+FEATURED_LLMS: list[dict[str, Any]] = [
+    {
+        "id": "qwen35-4b-danbooru",
+        "name": "Qwen3.5-4B Danbooru (Recomendado Todo-en-Uno)",
+        "family": "llm",
+        "role": "Tags + Prosa + Vídeo + Editor",
+        "source": "huggingface",
+        "repo": "TRYZER01/Qwen3.5-4B-Danbooru-Prompt-Generator",
+        "size_gb": 2.6,
+        "min_ram_gb": 6.0,
+        "description": "Rápido en CPU (>2x vs 9B). Entiende español/inglés, tags Danbooru sin censura, prosa natural, prompts de vídeo y Editor.",
+        "files": [
+            {
+                "filename": "Qwen3.5-4B-Danbooru-Prompt-Generator-Q4_K_M.gguf",
+                "subdir": "llm/qwen35-4b-danbooru",
+                "url": "https://huggingface.co/TRYZER01/Qwen3.5-4B-Danbooru-Prompt-Generator/resolve/main/Qwen3.5-4B-Danbooru-Prompt-Generator-Q4_K_M.gguf",
+            }
+        ],
+    },
+    {
+        "id": "qwen35-9b-captioning",
+        "name": "Qwen3.5-9B Captioning v5 + Visión",
+        "family": "llm",
+        "role": "Máxima Calidad + Visión",
+        "source": "huggingface",
+        "repo": "oldhag88/Qwen3.5-9B-NSFW-Captioning-v5-GGUF",
+        "size_gb": 6.2,
+        "min_ram_gb": 12.0,
+        "description": "Máxima calidad en prosa/vídeo + Visión multimodal (Describir imagen con mmproj). Ideal para 16-32 GB RAM.",
+        "files": [
+            {
+                "filename": "Qwen3.5-9B-NSFW-Captioning-v5-Q4_K_M.gguf",
+                "subdir": "llm/qwen35-9b-captioning",
+                "url": "https://huggingface.co/oldhag88/Qwen3.5-9B-NSFW-Captioning-v5-GGUF/resolve/main/Qwen3.5-9B-NSFW-Captioning-v5-Q4_K_M.gguf",
+            }
+        ],
+    },
+    {
+        "id": "boorunl-0.8b",
+        "name": "BooruNL 0.8B (Ultraligero Tags EN)",
+        "family": "llm",
+        "role": "Tags Instantáneos EN",
+        "source": "huggingface",
+        "repo": "cooperdk/BooruNL-0.8B-GGUF",
+        "size_gb": 0.6,
+        "min_ram_gb": 2.0,
+        "description": "Instantáneo en cualquier CPU (<1 GB RAM). Extrae tags Danbooru exactos desde inglés.",
+        "files": [
+            {
+                "filename": "BooruNL-0.8B-Q4_K_M.gguf",
+                "subdir": "llm/boorunl-0.8b",
+                "url": "https://huggingface.co/cooperdk/BooruNL-0.8B-GGUF/resolve/main/BooruNL-0.8B-Q4_K_M.gguf",
+            }
+        ],
+    },
+    {
+        "id": "tipo-v21-1b",
+        "name": "TIPO v2.1 1B MoE (Expansor Tags)",
+        "family": "llm",
+        "role": "Expansor Danbooru <1s",
+        "source": "huggingface",
+        "repo": "KBlueLeaf/TIPO-v2.1-1B-A200M",
+        "size_gb": 1.07,
+        "min_ram_gb": 3.0,
+        "description": "Expande pocos tags en prompts Danbooru completos en <1 s (solo 200M parámetros activos).",
+        "files": [
+            {
+                "filename": "TIPO-v2.1-1B-A200M-Q8_0.gguf",
+                "subdir": "llm/tipo-v21-1b",
+                "url": "https://huggingface.co/KBlueLeaf/TIPO-v2.1-1B-A200M/resolve/main/TIPO-v2.1-1B-A200M-Q8_0.gguf",
+            }
+        ],
+    },
+    {
+        "id": "qwen35-2b-heretic",
+        "name": "Qwen3.5-2B Heretic (Chat Ligero)",
+        "family": "llm",
+        "role": "Chat Ligero CPU",
+        "source": "huggingface",
+        "repo": "Abiray/Qwen3.5-2B-heretic-GGUF",
+        "size_gb": 1.56,
+        "min_ram_gb": 4.0,
+        "description": "Chat general sin censura muy ligero en CPU para asistencia rápida.",
+        "files": [
+            {
+                "filename": "Qwen3.5-2B-heretic-Q4_K_M.gguf",
+                "subdir": "llm/qwen35-2b-heretic",
+                "url": "https://huggingface.co/Abiray/Qwen3.5-2B-heretic-GGUF/resolve/main/Qwen3.5-2B-heretic-Q4_K_M.gguf",
+            }
+        ],
+    },
+]
+
 
 def _default_http(method: str, url: str, headers: dict[str, str], timeout: float) -> tuple[int, bytes]:
     req = urllib.request.Request(url, method=method)
@@ -226,6 +319,31 @@ def detect_local_vram_gb() -> float | None:
     return None
 
 
+def detect_local_ram_gb() -> float | None:
+    """Detecta RAM total del sistema en GB."""
+    meminfo = Path("/proc/meminfo")
+    if meminfo.is_file():
+        try:
+            for line in meminfo.read_text(encoding="utf-8", errors="ignore").splitlines():
+                if line.startswith("MemTotal:"):
+                    kb = float(line.split()[1])
+                    return round(kb / (1024.0 * 1024.0), 1)
+        except Exception:
+            pass
+    if hasattr(os, "sysconf"):
+        try:
+            page_size = int(os.sysconf("SC_PAGE_SIZE"))
+            pages = int(os.sysconf("SC_PHYS_PAGES"))
+            if page_size > 0 and pages > 0:
+                return round((page_size * pages) / (1024.0**3), 1)
+        except Exception:
+            pass
+    return None
+
+
+VALID_LLM_TARGETS = ("local", "gcp", "external")
+
+
 class ModelHub:
     """Gestor de tokens locales, busqueda HF/Civitai y descargas 1-clic (Local o GCP)."""
 
@@ -238,15 +356,28 @@ class ModelHub:
         self._lock = threading.Lock()
 
     def load_tokens(self) -> dict[str, str]:
+        defaults = {
+            "hf_token": "",
+            "civitai_api_key": "",
+            "llm_target": "local",
+            "llm_external_url": "",
+            "llm_active_model": "",
+        }
         if not self.config_path.is_file():
-            return {"hf_token": "", "civitai_api_key": ""}
+            return defaults
         try:
             raw = json.loads(self.config_path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return {"hf_token": "", "civitai_api_key": ""}
+            return defaults
+        llm_target = str(raw.get("llm_target") or "local").strip().lower()
+        if llm_target not in VALID_LLM_TARGETS:
+            llm_target = "local"
         return {
             "hf_token": str(raw.get("hf_token") or "").strip(),
             "civitai_api_key": str(raw.get("civitai_api_key") or "").strip(),
+            "llm_target": llm_target,
+            "llm_external_url": str(raw.get("llm_external_url") or "").strip(),
+            "llm_active_model": str(raw.get("llm_active_model") or "").strip(),
         }
 
     def public_config(self) -> dict[str, Any]:
@@ -254,14 +385,12 @@ class ModelHub:
         return {
             "has_hf_token": bool(tok["hf_token"]),
             "has_civitai_key": bool(tok["civitai_api_key"]),
+            "llm_target": tok["llm_target"],
+            "llm_external_url": tok["llm_external_url"],
+            "llm_active_model": tok["llm_active_model"],
         }
 
-    def save_tokens(self, *, hf_token: str | None = None, civitai_api_key: str | None = None) -> dict[str, Any]:
-        cur = self.load_tokens()
-        if hf_token is not None:
-            cur["hf_token"] = str(hf_token).strip()
-        if civitai_api_key is not None:
-            cur["civitai_api_key"] = str(civitai_api_key).strip()
+    def _write_config(self, cur: dict[str, str]) -> dict[str, Any]:
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.config_path.write_text(json.dumps(cur, indent=2), encoding="utf-8")
         try:
@@ -269,6 +398,33 @@ class ModelHub:
         except OSError:
             pass
         return self.public_config()
+
+    def save_tokens(self, *, hf_token: str | None = None, civitai_api_key: str | None = None) -> dict[str, Any]:
+        cur = self.load_tokens()
+        if hf_token is not None:
+            cur["hf_token"] = str(hf_token).strip()
+        if civitai_api_key is not None:
+            cur["civitai_api_key"] = str(civitai_api_key).strip()
+        return self._write_config(cur)
+
+    def save_llm_env(
+        self,
+        *,
+        llm_target: str | None = None,
+        llm_external_url: str | None = None,
+        llm_active_model: str | None = None,
+    ) -> dict[str, Any]:
+        cur = self.load_tokens()
+        if llm_target is not None:
+            tgt = str(llm_target).strip().lower()
+            if tgt not in VALID_LLM_TARGETS:
+                raise ValueError(f"llm_target invalido: {tgt!r}")
+            cur["llm_target"] = tgt
+        if llm_external_url is not None:
+            cur["llm_external_url"] = str(llm_external_url).strip()
+        if llm_active_model is not None:
+            cur["llm_active_model"] = str(llm_active_model).strip()
+        return self._write_config(cur)
 
     def search_huggingface(self, query: str, *, limit: int = 12, vram_gb: float | None = None) -> list[dict[str, Any]]:
         tok = self.load_tokens()["hf_token"]
@@ -301,6 +457,60 @@ class ModelHub:
                 "url": f"https://huggingface.co/{mid}",
                 "tags": tags[:6],
                 "fit": evaluate_fit(est_gb, vram_gb),
+            })
+        return results
+
+    def search_llm_gguf(self, query: str, *, limit: int = 12, ram_gb: float | None = None) -> list[dict[str, Any]]:
+        tok = self.load_tokens()["hf_token"]
+        headers = {"User-Agent": "WaifuStudio/3.0"}
+        if tok:
+            headers["Authorization"] = f"Bearer {tok}"
+        url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(
+            {
+                "filter": "gguf",
+                "search": query.strip() or "qwen gguf",
+                "sort": "downloads",
+                "direction": "-1",
+                "limit": max(1, min(30, int(limit))),
+            }
+        )
+        status, raw = self._http("GET", url, headers, 20.0)
+        if not (200 <= status < 300):
+            raise RuntimeError(f"HuggingFace HTTP {status}")
+        items = json.loads(raw.decode("utf-8", "replace"))
+        results: list[dict[str, Any]] = []
+        for it in items if isinstance(items, list) else []:
+            mid = str(it.get("id") or "")
+            if not mid:
+                continue
+            low = mid.lower()
+            if "32b" in low or "30b" in low:
+                est_gb = 20.0
+            elif "14b" in low or "13b" in low:
+                est_gb = 9.2
+            elif "7b" in low or "8b" in low or "9b" in low:
+                est_gb = 5.8
+            elif "3b" in low or "4b" in low:
+                est_gb = 2.6
+            elif "2b" in low or "1.5b" in low:
+                est_gb = 1.6
+            elif "1b" in low or "0.8b" in low or "0.5b" in low:
+                est_gb = 0.9
+            else:
+                est_gb = 4.5
+            tags = [str(t).lower() for t in (it.get("tags") or [])]
+            results.append({
+                "id": mid,
+                "name": mid,
+                "source": "huggingface",
+                "family": "llm",
+                "role": "GGUF · HuggingFace",
+                "downloads": int(it.get("downloads") or 0),
+                "likes": int(it.get("likes") or 0),
+                "size_gb": est_gb,
+                "url": f"https://huggingface.co/{mid}",
+                "tags": tags[:6],
+                "fit": evaluate_fit(est_gb, ram_gb),
             })
         return results
 

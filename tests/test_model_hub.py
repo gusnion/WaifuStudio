@@ -109,6 +109,66 @@ class ModelHubTests(unittest.TestCase):
         self.assertEqual(by_id["minimax-h3-fp8"]["fit"]["level"], "offload")
         self.assertFalse(by_id["minimax-h3-fp8"]["fit"]["recommend_cloud"])
 
+    def test_api_hub_llms_and_independent_llm_env(self) -> None:
+        mgr = CloudManager(self.cfg.data_dir)
+        mgr.save({"mode": "local", "machine_type": "g2-standard-8"})
+        app = create_app(config=self.cfg)
+        app.state.cloud_manager = mgr
+        client = TestClient(app)
+
+        r = client.get("/api/hub/llms")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data["llm_target"], "local")
+        self.assertEqual(len(data["llms"]), 5)
+        self.assertEqual(data["llms"][0]["id"], "qwen35-4b-danbooru")
+        self.assertIn("fit", data["llms"][0])
+
+        u = client.put(
+            "/api/hub/llm_env",
+            json={
+                "llm_target": "gcp",
+                "llm_external_url": "http://127.0.0.1:8080/v1",
+                "llm_active_model": "qwen35-4b-danbooru",
+            },
+        )
+        self.assertEqual(u.status_code, 200)
+        self.assertEqual(u.json()["llm_target"], "gcp")
+        self.assertEqual(u.json()["llm_active_model"], "qwen35-4b-danbooru")
+        # El modo GPU de imagen/video sigue intacto en local
+        self.assertEqual(mgr.config.mode, "local")
+
+        r2 = client.get("/api/hub/llms")
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["llm_target"], "gcp")
+        self.assertEqual(r2.json()["ram_gb"], 24.0)
+
+        bad = client.put("/api/hub/llm_env", json={"llm_target": "invalid"})
+        self.assertEqual(bad.status_code, 400)
+
+    def test_api_hub_search_llm_gguf_mocked(self) -> None:
+        captured_urls: list[str] = []
+
+        def fake_http(method, url, headers, timeout):
+            captured_urls.append(url)
+            return 200, json.dumps([
+                {"id": "Qwen/Qwen3-4B-GGUF", "downloads": 120000, "likes": 450, "tags": ["gguf", "qwen"]}
+            ]).encode("utf-8")
+
+        hub = ModelHub(self.cfg.data_dir, self.cfg.comfy_models_dir, http_fn=fake_http)
+        app = create_app(config=self.cfg)
+        app.state.model_hub = hub
+        client = TestClient(app)
+
+        r = client.get("/api/hub/search?source=llm&q=qwen+4b")
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data["source"], "llm")
+        self.assertTrue(any("filter=gguf" in u for u in captured_urls))
+        self.assertEqual(data["items"][0]["id"], "Qwen/Qwen3-4B-GGUF")
+        self.assertEqual(data["items"][0]["family"], "llm")
+        self.assertEqual(data["items"][0]["size_gb"], 2.6)
+
 
 if __name__ == "__main__":
     unittest.main()

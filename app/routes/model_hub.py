@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.cloud_gcp import CloudManager, extract_gpu_summary
-from app.model_hub import FEATURED_PACKS, ModelHub, detect_local_vram_gb, evaluate_fit
+from app.model_hub import FEATURED_LLMS, FEATURED_PACKS, ModelHub, detect_local_ram_gb, detect_local_vram_gb, evaluate_fit
 
 router = APIRouter()
 
@@ -63,6 +63,66 @@ async def api_hub_featured(request: Request) -> dict:
     return {"ok": True, "vram_gb": vram_gb, "gpu_name": gpu_name, "packs": packs}
 
 
+def _llm_env_ram(request: Request, hub: ModelHub) -> tuple[float | None, str, dict[str, str]]:
+    cfg = hub.load_tokens()
+    tgt = cfg["llm_target"]
+    if tgt == "gcp":
+        mgr = getattr(request.app.state, "cloud_manager", None) or CloudManager(request.app.state.config.data_dir)
+        mt = str(mgr.config.machine_type or "")
+        if mt == "n1-standard-4-t4":
+            vram = 16.0
+        elif mt == "a2-highgpu-1g":
+            vram = 40.0
+        elif mt == "a2-ultragpu-1g":
+            vram = 80.0
+        else:
+            vram = 24.0
+        return vram, f"GPU Nube GCP ({vram:.0f} GB VRAM)", cfg
+    if tgt == "external":
+        return None, "Servidor externo", cfg
+    ram_gb = detect_local_ram_gb()
+    label = f"CPU Local ({ram_gb} GB RAM)" if ram_gb else "CPU Local"
+    return ram_gb, label, cfg
+
+
+@router.get("/api/hub/llms")
+async def api_hub_llms(request: Request) -> dict:
+    hub = _hub(request)
+    ram_gb, env_label, cfg = await asyncio.to_thread(_llm_env_ram, request, hub)
+    llms = [
+        {**m, "fit": evaluate_fit(m["size_gb"], ram_gb, min_vram_gb=m["min_ram_gb"])}
+        for m in FEATURED_LLMS
+    ]
+    return {
+        "ok": True,
+        "llm_target": cfg["llm_target"],
+        "llm_external_url": cfg["llm_external_url"],
+        "llm_active_model": cfg["llm_active_model"],
+        "ram_gb": ram_gb,
+        "env_label": env_label,
+        "llms": llms,
+    }
+
+
+@router.put("/api/hub/llm_env")
+async def api_hub_llm_env(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "JSON invalido"})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    try:
+        res = _hub(request).save_llm_env(
+            llm_target=payload.get("llm_target"),
+            llm_external_url=payload.get("llm_external_url"),
+            llm_active_model=payload.get("llm_active_model"),
+        )
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+    return {"ok": True, **res}
+
+
 @router.get("/api/hub/search")
 async def api_hub_search(
     request: Request,
@@ -72,8 +132,16 @@ async def api_hub_search(
     all_families: bool = False,
     limit: int = 12,
 ):
-    vram_gb, gpu_name = await asyncio.to_thread(_active_vram_gb, request)
     hub = _hub(request)
+    if source == "llm":
+        ram_gb, env_label, _cfg = await asyncio.to_thread(_llm_env_ram, request, hub)
+        try:
+            items = await asyncio.to_thread(hub.search_llm_gguf, q, limit=limit, ram_gb=ram_gb)
+        except Exception as exc:
+            return JSONResponse(status_code=502, content={"error": str(exc)})
+        return {"ok": True, "source": "llm", "vram_gb": ram_gb, "gpu_name": env_label, "items": items}
+
+    vram_gb, gpu_name = await asyncio.to_thread(_active_vram_gb, request)
     try:
         if source == "huggingface":
             items = await asyncio.to_thread(hub.search_huggingface, q, limit=limit, vram_gb=vram_gb)
@@ -103,7 +171,9 @@ async def api_hub_install(request: Request):
     target = str((payload or {}).get("target") or "auto").strip().lower()
 
     if pack_id and not files:
-        pack = next((p for p in FEATURED_PACKS if p["id"] == pack_id), None)
+        pack = next((p for p in FEATURED_PACKS if p["id"] == pack_id), None) or next(
+            (m for m in FEATURED_LLMS if m["id"] == pack_id), None
+        )
         if not pack:
             return JSONResponse(status_code=404, content={"error": f"Pack no encontrado: {pack_id}"})
         files = pack["files"]

@@ -81,11 +81,15 @@ async function triggerInstall(payload) {
 }
 
 function getInstallTarget() {
+  if (activeHubTab === "llm") {
+    return $("hub-llm-target")?.value === "gcp" ? "gcp" : "local";
+  }
   return $("hub-install-target")?.value || "auto";
 }
 
 function familyCode(item) {
   const raw = String(item?.family || item?.base_model || "").toLowerCase();
+  if (raw === "llm" || raw.includes("gguf")) return "LLM";
   if (raw.includes("anima")) return "ANIMA";
   if (raw.includes("h3") || raw.includes("minimax")) return "H3";
   if (raw.includes("wan")) return "WAN";
@@ -181,12 +185,62 @@ async function loadFeatured() {
   bindCardEvents(box);
 }
 
+async function loadLlms() {
+  const box = $("hub-results");
+  if (!box) return;
+  box.innerHTML = `<p class="hint">Cargando asistentes LLM recomendados...</p>`;
+  const res = await fetch("/api/hub/llms");
+  const data = await res.json();
+  const llmTarget = data.llm_target || "local";
+  if ($("hub-llm-target")) $("hub-llm-target").value = llmTarget;
+  if ($("hub-llm-ext-url")) {
+    $("hub-llm-ext-url").value = data.llm_external_url || "";
+    $("hub-llm-ext-url").classList.toggle("hidden", llmTarget !== "external");
+  }
+  if ($("hub-hw-badge")) {
+    $("hub-hw-badge").textContent = data.env_label || (data.ram_gb ? `CPU Local (${data.ram_gb} GB RAM)` : "CPU Local");
+  }
+  const target = llmTarget === "gcp" ? "gcp" : "local";
+  box.innerHTML = (data.llms || [])
+    .map((p) => {
+      const modelUrl = p.repo ? `https://huggingface.co/${p.repo}` : "";
+      const titleHtml = modelUrl
+        ? `<a class="hub-card-title" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir en HuggingFace">${esc(p.name)}</a>`
+        : `<span class="hub-card-title">${esc(p.name)}</span>`;
+      const viewBtn = modelUrl
+        ? `<a class="topbar-btn hub-view-link" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">Ver ↗</a>`
+        : "";
+      return `
+        <div class="hub-card">
+          ${renderCover(p, "LLM", modelUrl)}
+          <div class="hub-card-body">
+            ${titleHtml}
+            <div class="hub-card-meta">${esc(p.role || p.repo || "GGUF")}</div>
+            <p class="hint hub-card-desc">${esc(p.description)}</p>
+            <div class="hub-card-foot">
+              ${fitBadge(p.fit)}
+            </div>
+          </div>
+          <div class="hub-card-actions">
+            <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>
+            ${viewBtn}
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+  bindCardEvents(box);
+}
+
 async function runSearch() {
   const box = $("hub-results");
   if (!box) return;
   const q = $("hub-search-input")?.value?.trim() || "";
+  if (activeHubTab === "llm" && !q) {
+    return loadLlms();
+  }
   const type = $("hub-search-type")?.value || "Checkpoint";
-  box.innerHTML = `<p class="hint">Buscando en ${esc(activeHubTab)}...</p>`;
+  box.innerHTML = `<p class="hint">Buscando en ${esc(activeHubTab === "llm" ? "HuggingFace GGUF" : activeHubTab)}...</p>`;
   const url = `/api/hub/search?source=${encodeURIComponent(activeHubTab)}&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`;
   const res = await fetch(url);
   const data = await res.json();
@@ -195,7 +249,9 @@ async function runSearch() {
     return;
   }
   if ($("hub-hw-badge")) {
-    $("hub-hw-badge").textContent = data.vram_gb ? `${data.gpu_name} · ${data.vram_gb} GB VRAM` : "Sin GPU activa";
+    $("hub-hw-badge").textContent = activeHubTab === "llm"
+      ? (data.gpu_name || "CPU Local")
+      : (data.vram_gb ? `${data.gpu_name} · ${data.vram_gb} GB VRAM` : "Sin GPU activa");
   }
   const items = data.items || [];
   if (!items.length) {
@@ -212,7 +268,8 @@ async function runSearch() {
       const titleHtml = modelUrl
         ? `<a class="hub-card-title" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer" title="Abrir en ${esc(it.source)}">${esc(it.name)}</a>`
         : `<span class="hub-card-title">${esc(it.name)}</span>`;
-      const metaText = `${Number(it.downloads || 0).toLocaleString()} dl${it.author ? ` · ${it.author}` : ""}`;
+      const metaBase = `${Number(it.downloads || 0).toLocaleString()} dl${it.author ? ` · ${it.author}` : ""}`;
+      const metaText = it.role ? `${it.role} · ${metaBase}` : metaBase;
       const triggers = it.triggers?.length
         ? `<p class="hint hub-card-desc">Triggers: ${esc(it.triggers.slice(0, 4).join(", "))}</p>`
         : "";
@@ -255,13 +312,22 @@ function selectHubTab(tab) {
   document.querySelectorAll(".hub-tab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.hubTab === tab);
   });
-  const isSearch = tab === "civitai" || tab === "huggingface";
+  const isSearch = tab === "civitai" || tab === "huggingface" || tab === "llm";
+  $("hub-llm-env-bar")?.classList.toggle("hidden", tab !== "llm");
+  document.querySelector(".hub-target-wrap")?.classList.toggle("hidden", tab === "llm" || tab === "tokens");
   $("hub-search-bar")?.classList.toggle("hidden", !isSearch);
   $("hub-search-type")?.classList.toggle("hidden", tab !== "civitai");
+  const searchInput = $("hub-search-input");
+  if (searchInput) {
+    searchInput.placeholder = tab === "llm"
+      ? "Buscar cualquier LLM GGUF en HuggingFace (ej. qwen 14b gguf)..."
+      : "Buscar modelo o LoRA (ej. anime, sdxl, minimax, wan)...";
+  }
   $("hub-tokens-pane")?.classList.toggle("hidden", tab !== "tokens");
   $("hub-results")?.classList.toggle("hidden", tab === "tokens");
   if (tab === "featured") loadFeatured();
   else if (tab === "tokens") loadTokensStatus();
+  else if (tab === "llm") (searchInput?.value?.trim() ? runSearch() : loadLlms());
   else runSearch();
 }
 
@@ -287,6 +353,29 @@ export function initModelHub() {
   on("btn-hub-search", "click", runSearch);
   $("hub-search-input")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") runSearch();
+  });
+
+  $("hub-llm-target")?.addEventListener("change", (e) => {
+    $("hub-llm-ext-url")?.classList.toggle("hidden", e.target.value !== "external");
+    if ($("hub-llm-env-status")) $("hub-llm-env-status").textContent = "";
+  });
+
+  on("btn-hub-llm-env-save", "click", async () => {
+    const llm_target = $("hub-llm-target")?.value || "local";
+    const llm_external_url = $("hub-llm-ext-url")?.value?.trim() || "";
+    const statusEl = $("hub-llm-env-status");
+    const res = await fetch("/api/hub/llm_env", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ llm_target, llm_external_url }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (statusEl) statusEl.textContent = data.error || "Error guardando entorno";
+      return;
+    }
+    if (statusEl) statusEl.textContent = "Entorno LLM guardado";
+    await loadLlms();
   });
 
   on("btn-hub-save-tokens", "click", async () => {

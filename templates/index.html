@@ -2698,7 +2698,22 @@
           <button type="button" class="hub-tab-btn active" data-hub-tab="featured">Destacados (1 clic)</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="civitai">Civitai</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="huggingface">HuggingFace</button>
+          <button type="button" class="hub-tab-btn" data-hub-tab="llm">Asistente LLM</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="tokens">Tokens API</button>
+        </div>
+
+        <div id="hub-llm-env-bar" class="hub-llm-env-bar hidden">
+          <label class="hub-llm-env-label">
+            <span>Ejecutar LLM en:</span>
+            <select id="hub-llm-target">
+              <option value="local">CPU Local (0 VRAM)</option>
+              <option value="gcp">GPU Nube (GCP)</option>
+              <option value="external">Servidor externo</option>
+            </select>
+          </label>
+          <input id="hub-llm-ext-url" type="url" class="hidden" placeholder="http://127.0.0.1:8080/v1">
+          <button id="btn-hub-llm-env-save" type="button">Guardar entorno LLM</button>
+          <span id="hub-llm-env-status" class="hint"></span>
         </div>
 
         <div id="hub-search-bar" class="hub-search-bar hidden">
