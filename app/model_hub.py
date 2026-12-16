@@ -119,6 +119,40 @@ FEATURED_PACKS: list[dict[str, Any]] = [
             }
         ],
     },
+    {
+        "id": "realvisxl-v5",
+        "name": "RealVisXL V5.0 (SDXL Realista)",
+        "family": "sdxl",
+        "source": "huggingface",
+        "repo": "SG161222/RealVisXL_V5.0",
+        "size_gb": 6.5,
+        "min_vram_gb": 8.0,
+        "description": "Checkpoint SDXL fotorrealista con VAE integrado, compatible con 8-24 GB VRAM.",
+        "files": [
+            {
+                "filename": "RealVisXL_V5.0_fp16.safetensors",
+                "subdir": "checkpoints",
+                "url": "https://huggingface.co/SG161222/RealVisXL_V5.0/resolve/main/RealVisXL_V5.0_fp16.safetensors",
+            }
+        ],
+    },
+    {
+        "id": "wan22-i2v-aio",
+        "name": "Wan 2.2 I2V Rapid (Vídeo 12 GB)",
+        "family": "wan",
+        "source": "huggingface",
+        "repo": "Phr00t/WAN2.2-14B-Rapid-AllInOne",
+        "size_gb": 15.2,
+        "min_vram_gb": 12.0,
+        "description": "Motor de vídeo imagen-a-vídeo rápido optimizado para GPUs de 12-24 GB VRAM.",
+        "files": [
+            {
+                "filename": "wan_2.1_vae.safetensors",
+                "subdir": "vae",
+                "url": "https://huggingface.co/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files/vae/wan_2.1_vae.safetensors",
+            }
+        ],
+    },
 ]
 
 

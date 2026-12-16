@@ -2696,7 +2696,6 @@
         </div>
 
         <div id="hub-tokens-pane" class="hidden">
-          <p class="hint">Tus tokens se guardan <strong>unicamente en local</strong> (<code>data/hub_config.json</code>, nunca en Git). Opcionales, pero recomendados para descargas rapidas y modelos Civitai.</p>
           <div class="v3-step-card">
             <div class="v3-step-title">1. HUGGINGFACE (OPCIONAL)</div>
             <div class="cloud-auth-row">
@@ -2712,7 +2711,7 @@
           <div class="v3-step-card">
             <div class="v3-step-title">2. CIVITAI (MODELOS ANIME Y LORAS)</div>
             <div class="cloud-auth-row">
-              <span class="hint">Recomendado para descargas sin limites desde Civitai.</span>
+              <span class="hint">Recomendado para descargas sin límites desde Civitai.</span>
               <a href="https://civitai.com/user/account" target="_blank" rel="noopener noreferrer" class="topbar-btn">Obtener API Key</a>
             </div>
             <div class="cloud-modal-grid">
@@ -2722,7 +2721,8 @@
             </div>
           </div>
           <div class="cloud-actions-row">
-            <button id="btn-hub-save-tokens" type="button" class="primary">Guardar tokens en local</button>
+            <button id="btn-hub-save-tokens" type="button" class="primary">Guardar tokens</button>
+            <span class="v3-tip-badge v3-tip-left" tabindex="0" aria-label="Información sobre las claves" data-tip="Tus claves se guardan únicamente en tu PC y nunca se suben ni se comparten. Son opcionales, pero aceleran descargas en HuggingFace y desbloquean modelos de Civitai.">!</span>
             <span id="hub-tokens-status" class="hint"></span>
           </div>
         </div>
