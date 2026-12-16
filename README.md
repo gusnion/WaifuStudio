@@ -1,17 +1,18 @@
-# WaifuStudio 2.5.1 — Local Anime Production Studio
+# WaifuStudio 3.0.0 — Local & Private-Cloud Anime Production Studio
 
 <p align="center">
   <img src="static/waifustudio-icon.png" width="112" alt="WaifuStudio icon">
 </p>
 
-[![Version](https://img.shields.io/badge/version-2.5.1-ff4081.svg)](https://github.com/gusnion/WaifuStudio)
+[![Version](https://img.shields.io/badge/version-3.0.0-ff4081.svg)](https://github.com/gusnion/WaifuStudio)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Reference GPU](https://img.shields.io/badge/Reference%20GPU-RTX%203060%2012GB-76b900.svg)](https://www.nvidia.com)
-[![Engine](https://img.shields.io/badge/Engine-ComfyUI-orange.svg)](https://github.com/comfyanonymous/ComfyUI)
+[![Platforms](https://img.shields.io/badge/Windows%20%2B%20Linux-native-76b900.svg)](docs/linux.md)
+[![Engine](https://img.shields.io/badge/Engine-ComfyUI%20Local%20%2F%20Cloud-orange.svg)](https://github.com/comfyanonymous/ComfyUI)
+[![Patreon](https://img.shields.io/badge/Patreon-gusnon-ff424d.svg)](https://www.patreon.com/gusnon)
 
 > English | [Español](README.es.md) | [日本語](README.ja.md) | [中文](README.zh.md) | [Русский](README.ru.md)
 
-WaifuStudio is a local-first workspace for anime images, characters, short video, audio and editing. It runs on Windows with one NVIDIA GPU and ComfyUI as the inference engine. There is no account, cloud service, telemetry or remote API.
+WaifuStudio is an open-source anime image, OC, audio and video studio for **Windows and Linux**. Your gallery, characters and SQLite database always stay local on your machine; ComfyUI can run on **your local GPU** or **your own private Cloud GPU** (**Google Cloud L4**, **RunPod**, **Vast.ai**, or any ComfyUI URL), with an integrated **LM Studio-style Model Hub** (HuggingFace + Civitai + VRAM compatibility badges) and **Curated Packs**.
 
 ## What it is
 

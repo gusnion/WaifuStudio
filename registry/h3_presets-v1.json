@@ -22,6 +22,19 @@
       "steps": 8
     }
   ],
+  "cloud_profiles": [
+    {
+      "id": "cloud_fp8_turbo4",
+      "label": "Cloud 24 GB · MiniMax H3 FP8 + Turbo 4-step v1.3",
+      "dit": "minimax_h3_fl2va_pruned_fp8_scaled.safetensors",
+      "text_encoder": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+      "video_vae": "minimax_h3_video_vae_fp16.safetensors",
+      "audio_vae": "minimax_h3_audio_vae_fp32.safetensors",
+      "lora": "minimax_h3_fl2v_turbo_4step_v1.3_768p_comfyui_bf16.safetensors",
+      "steps": 4,
+      "min_vram_gb": 22
+    }
+  ],
   "resoluciones": {
     "vertical": [
       {

@@ -34,7 +34,7 @@ MANIFEST = {
     "id": "demo-pack",
     "name": "Demo Pack",
     "version": "1.0.0",
-    "requires_core": "2.x",
+    "requires_core": "3.x",
     "slots": ["image"],
     "description": "demo",
 }
@@ -75,7 +75,7 @@ class AddonManagerTests(unittest.TestCase):
             import_addon(self.data, raw)
 
     def test_rechaza_requires_core_incompatible(self):
-        bad = dict(MANIFEST, id="futuro", requires_core=">=3.0")
+        bad = dict(MANIFEST, id="futuro", requires_core=">=4.0")
         imported = import_addon(self.data, make_zip(bad))
         self.assertFalse(imported["valid"])
         with self.assertRaises(EngineError):
@@ -100,7 +100,7 @@ class AddonManagerTests(unittest.TestCase):
     def test_catalogo_compatible(self):
         payload = {
             "schema": "waifu.addons-catalog/v1",
-            "requires_core": "2.x",
+            "requires_core": "3.x",
             "addons": [{"id": "catalog-pack", "name": "Catalog", "version": "1.0", "slots": ["image"]}],
         }
         result = import_catalog(self.data, payload)
@@ -111,7 +111,7 @@ class AddonManagerTests(unittest.TestCase):
         with self.assertRaises(EngineError):
             import_catalog(
                 self.data,
-                {"schema": "waifu.addons-catalog/v1", "requires_core": ">=3.0", "addons": []},
+                {"schema": "waifu.addons-catalog/v1", "requires_core": ">=4.0", "addons": []},
             )
 
     def test_c51_06_addon_model_entries_estados_y_movable(self):
@@ -132,7 +132,7 @@ class AddonManagerTests(unittest.TestCase):
                 "id": "models-pack",
                 "name": "Models Pack",
                 "version": "1.0.0",
-                "requires_core": "2.x",
+                "requires_core": "3.x",
                 "slots": ["image"],
                 "models": [
                     {"id": "m-active", "file": "model_active.safetensors"},

@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.0 — 2026-12-16
+
+Lanzamiento mayor multiplataforma (Linux + Windows) con soporte de **Mi Nube Privada** y **Model Hub estilo LM Studio**.
+
+- `[LINUX]` Instalador unificado `install.sh` (uv + `.venv-linux` + servicio `systemd --user` + acceso directo `.desktop`), lanzadores `start.sh`/`stop.sh`/`healthcheck.sh`/`open_webapp.sh`/`update.sh`, `static/manifest.webmanifest` y guía `docs/linux.md`. Compatibilidad total con Windows (`install.bat`) preservada.
+- `[CLOUD]` Motor `ComfyEngine` agnóstico en modo remoto (`POST /upload/image`, `GET /view`, `GET /object_info`, `reconfigure` en caliente). Conectores para **Google Cloud (Compute Engine NVIDIA L4 24 GB con túnel SSH, auto-zona y auto-apagado por inactividad)**, **RunPod (API REST/GraphQL)** y **Vast.ai / URL Remota**.
+- `[UX]` Wizard inicial *"¿En mi PC (Local) o En mi propia Nube (Privado)?"*, modal de control GPU y botón de apagado rápido (`$0/h`) en la barra superior.
+- `[HUB]` **Model Hub** integrado (HuggingFace + Civitai) con semáforo de compatibilidad de VRAM (`Compatible` / `Offload` / `Usar GPU Nube`), gestión local de tokens e instalación en 1 clic a Local o directo en la VM nube.
+- `[PACKS]` Reconversión de `Addons` a **Packs Curados & Addons** (`/api/packs/*` para importar `.zip` con `pack.json` de estilos, poses, outfits y prompts de vídeo).
+- `[VIDEO]` Variante `cloud_fp8_turbo4` de **MiniMax H3** (`Comfy-Org/MiniMax-H3` + `lightx2v/Minimax-h3-Turbo` 4-step `v1.3`) para GPUs de 24 GB.
+
 ## 2.5.1 — 2026-10-30
 
 Primer y único tag de la línea 2.5. Cubre las funciones congeladas de 2.5 y las correcciones de 2.5.1.
