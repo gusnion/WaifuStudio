@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
@@ -55,9 +56,14 @@ async def api_hub_config_put(request: Request):
 
 @router.get("/api/hub/featured")
 async def api_hub_featured(request: Request) -> dict:
+    hub = _hub(request)
     vram_gb, gpu_name = await asyncio.to_thread(_active_vram_gb, request)
     packs = [
-        {**p, "fit": evaluate_fit(p["size_gb"], vram_gb, min_vram_gb=p["min_vram_gb"])}
+        {
+            **p,
+            "installed": hub.is_pack_installed(p["files"]),
+            "fit": evaluate_fit(p["size_gb"], vram_gb, min_vram_gb=p["min_vram_gb"]),
+        }
         for p in FEATURED_PACKS
     ]
     return {"ok": True, "vram_gb": vram_gb, "gpu_name": gpu_name, "packs": packs}
@@ -90,7 +96,12 @@ async def api_hub_llms(request: Request) -> dict:
     hub = _hub(request)
     ram_gb, env_label, cfg = await asyncio.to_thread(_llm_env_ram, request, hub)
     llms = [
-        {**m, "fit": evaluate_fit(m["size_gb"], ram_gb, min_vram_gb=m["min_ram_gb"])}
+        {
+            **m,
+            "installed": hub.is_pack_installed(m["files"]),
+            "active": cfg["llm_active_model"] == m["id"],
+            "fit": evaluate_fit(m["size_gb"], ram_gb, min_vram_gb=m["min_ram_gb"]),
+        }
         for m in FEATURED_LLMS
     ]
     return {
@@ -112,14 +123,35 @@ async def api_hub_llm_env(request: Request):
         return JSONResponse(status_code=400, content={"error": "JSON invalido"})
     if not isinstance(payload, dict):
         return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    hub = _hub(request)
+    active_id = payload.get("llm_active_model")
     try:
-        res = _hub(request).save_llm_env(
+        res = hub.save_llm_env(
             llm_target=payload.get("llm_target"),
             llm_external_url=payload.get("llm_external_url"),
-            llm_active_model=payload.get("llm_active_model"),
+            llm_active_model=active_id,
         )
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
+    if active_id:
+        llm = next((m for m in FEATURED_LLMS if m["id"] == str(active_id).strip()), None)
+        if llm and hub.is_pack_installed(llm["files"]):
+            gguf_path = None
+            mmproj_path = None
+            for f in llm["files"]:
+                fname = str(f.get("filename") or "")
+                sub = str(f.get("subdir") or "")
+                resolved = hub.resolve_installed_file(sub, fname)
+                if not resolved:
+                    continue
+                if "mmproj" in fname.lower():
+                    mmproj_path = str(resolved)
+                elif fname.lower().endswith(".gguf") and gguf_path is None:
+                    gguf_path = str(resolved)
+            if gguf_path:
+                os.environ["WAIFU_LLM_MODEL"] = gguf_path
+            if mmproj_path:
+                os.environ["WAIFU_LLM_MMPROJ"] = mmproj_path
     return {"ok": True, **res}
 
 
@@ -156,6 +188,10 @@ async def api_hub_search(
             )
     except Exception as exc:
         return JSONResponse(status_code=502, content={"error": str(exc)})
+    for it in items:
+        fname = str(it.get("filename") or "")
+        sub = str(it.get("subdir") or "")
+        it["installed"] = hub.is_file_installed(sub, fname) if (fname and sub) else False
     return {"ok": True, "source": source, "vram_gb": vram_gb, "gpu_name": gpu_name, "items": items}
 
 
@@ -201,3 +237,29 @@ async def api_hub_install(request: Request):
 @router.get("/api/hub/jobs")
 async def api_hub_jobs(request: Request) -> dict:
     return {"ok": True, "jobs": _hub(request).list_jobs()}
+
+
+@router.post("/api/hub/delete")
+async def api_hub_delete(request: Request):
+    try:
+        payload = await request.json()
+    except Exception:
+        return JSONResponse(status_code=400, content={"error": "JSON invalido"})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    pack_id = str(payload.get("pack_id") or "").strip()
+    files = payload.get("files") or []
+    if pack_id and not files:
+        pack = next((p for p in FEATURED_PACKS if p["id"] == pack_id), None) or next(
+            (m for m in FEATURED_LLMS if m["id"] == pack_id), None
+        )
+        if not pack:
+            return JSONResponse(status_code=404, content={"error": f"Pack no encontrado: {pack_id}"})
+        files = pack["files"]
+    if not isinstance(files, list) or not files:
+        return JSONResponse(status_code=400, content={"error": "Indica pack_id o files"})
+    try:
+        res = _hub(request).delete_files(files)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+    return res

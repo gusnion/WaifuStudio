@@ -717,3 +717,67 @@ class ModelHub:
     def list_jobs(self) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(v) for v in self._jobs.values()]
+
+    def _candidate_model_roots(self) -> list[Path]:
+        roots = [self.models_root]
+        shared = self.models_root.parent.parent / "models"
+        if shared != self.models_root and shared.is_dir():
+            roots.append(shared)
+        return roots
+
+    def resolve_installed_file(self, subdir: str, filename: str) -> Path | None:
+        clean_sub = str(subdir or "").strip().strip("/\\")
+        raw_name = str(filename or "").strip()
+        clean_name = Path(raw_name).name
+        if not clean_sub or not clean_name or raw_name != clean_name or clean_name in (".", ".."):
+            return None
+        for root in self._candidate_model_roots():
+            try:
+                root_res = root.resolve()
+                cand = (root_res / clean_sub / clean_name).resolve()
+                if cand.is_relative_to(root_res) and cand.is_file():
+                    return cand
+            except OSError:
+                continue
+        return None
+
+    def is_file_installed(self, subdir: str, filename: str) -> bool:
+        return self.resolve_installed_file(subdir, filename) is not None
+
+    def is_pack_installed(self, files: list[dict[str, str]]) -> bool:
+        if not files:
+            return False
+        return all(
+            self.is_file_installed(str(item.get("subdir") or "checkpoints"), str(item.get("filename") or ""))
+            for item in files
+        )
+
+    def delete_files(self, files: list[dict[str, str]]) -> dict[str, Any]:
+        if not files:
+            raise ValueError("Lista de archivos vacia")
+        root_res = self.models_root.resolve()
+        deleted = 0
+        for item in files:
+            clean_sub = str(item.get("subdir") or "").strip().strip("/\\")
+            raw_name = str(item.get("filename") or "").strip()
+            clean_name = Path(raw_name).name
+            if (
+                not clean_sub
+                or not clean_name
+                or raw_name != clean_name
+                or clean_name in (".", "..")
+                or ".." in Path(clean_sub).parts
+            ):
+                raise ValueError(f"Ruta de modelo invalida: {item!r}")
+            dest = (root_res / clean_sub / clean_name).resolve()
+            if not dest.is_relative_to(root_res):
+                raise ValueError(f"Ruta fuera de models: {clean_sub}/{clean_name}")
+            if dest.is_file():
+                dest.unlink()
+                deleted += 1
+                try:
+                    if dest.parent != root_res and not any(dest.parent.iterdir()):
+                        dest.parent.rmdir()
+                except OSError:
+                    pass
+        return {"ok": True, "deleted": deleted}

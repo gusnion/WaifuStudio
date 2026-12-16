@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from app.cloud_gcp import CloudManager
 from app.config import EngineConfig
 from app.engine import ComfyEngine
-from app.model_hub import ModelHub, evaluate_fit
+from app.model_hub import FEATURED_LLMS, ModelHub, evaluate_fit
 from app.server import create_app
 
 
@@ -168,6 +168,67 @@ class ModelHubTests(unittest.TestCase):
         self.assertEqual(data["items"][0]["id"], "Qwen/Qwen3-4B-GGUF")
         self.assertEqual(data["items"][0]["family"], "llm")
         self.assertEqual(data["items"][0]["size_gb"], 2.6)
+
+    def test_installed_detection_delete_guard_and_active_llm(self) -> None:
+        import os
+
+        hub = ModelHub(self.cfg.data_dir, self.cfg.comfy_models_dir)
+        llm_file = FEATURED_LLMS[0]["files"][0]
+        llm_dir = self.cfg.comfy_models_dir / llm_file["subdir"]
+        llm_dir.mkdir(parents=True, exist_ok=True)
+        gguf = llm_dir / llm_file["filename"]
+        gguf.write_bytes(b"GGUF")
+
+        ckpt_dir = self.cfg.comfy_models_dir / "checkpoints"
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        (ckpt_dir / "animagine-xl-4.0-opt.safetensors").write_bytes(b"CKPT")
+
+        # Guard de path traversal en delete_files
+        with self.assertRaises(ValueError):
+            hub.delete_files([{"subdir": "../data", "filename": "waifu.db"}])
+        with self.assertRaises(ValueError):
+            hub.delete_files([{"subdir": "checkpoints", "filename": "../secret.txt"}])
+
+        self.assertTrue(hub.is_file_installed("checkpoints", "animagine-xl-4.0-opt.safetensors"))
+        self.assertFalse(hub.is_file_installed("checkpoints", "missing.safetensors"))
+
+        app = create_app(config=self.cfg)
+        app.state.model_hub = hub
+        client = TestClient(app)
+
+        f = client.get("/api/hub/featured")
+        self.assertEqual(f.status_code, 200)
+        by_pack = {p["id"]: p for p in f.json()["packs"]}
+        self.assertTrue(by_pack["animagine-xl-4.0"]["installed"])
+        self.assertFalse(by_pack["realesrgan-x2"]["installed"])
+
+        # Seleccionar LLM instalado como activo actualiza WAIFU_LLM_MODEL
+        old_env = os.environ.get("WAIFU_LLM_MODEL")
+        try:
+            u = client.put("/api/hub/llm_env", json={"llm_active_model": "qwen35-4b-danbooru"})
+            self.assertEqual(u.status_code, 200)
+            self.assertEqual(os.environ.get("WAIFU_LLM_MODEL"), str(gguf.resolve()))
+
+            llms_res = client.get("/api/hub/llms")
+            by_llm = {m["id"]: m for m in llms_res.json()["llms"]}
+            self.assertTrue(by_llm["qwen35-4b-danbooru"]["installed"])
+            self.assertTrue(by_llm["qwen35-4b-danbooru"]["active"])
+            self.assertFalse(by_llm["boorunl-0.8b"]["active"])
+        finally:
+            if old_env is None:
+                os.environ.pop("WAIFU_LLM_MODEL", None)
+            else:
+                os.environ["WAIFU_LLM_MODEL"] = old_env
+
+        # Borrar pack instalado via POST /api/hub/delete
+        d = client.post("/api/hub/delete", json={"pack_id": "animagine-xl-4.0"})
+        self.assertEqual(d.status_code, 200)
+        self.assertEqual(d.json()["deleted"], 1)
+        self.assertFalse((ckpt_dir / "animagine-xl-4.0-opt.safetensors").exists())
+
+        # Path traversal via endpoint devuelve 400
+        bad_del = client.post("/api/hub/delete", json={"files": [{"subdir": "../data", "filename": "waifu.db"}]})
+        self.assertEqual(bad_del.status_code, 400)
 
 
 if __name__ == "__main__":

@@ -3818,7 +3818,35 @@ a.hub-card-title:hover {
   align-items: center;
   gap: 0.45rem;
 }
-.hub-card-actions .hub-install-btn { flex: 1 1 auto; }
+.hub-card-actions .hub-install-btn,
+.hub-card-actions .hub-use-llm-btn,
+.hub-card-actions .hub-llm-active-btn { flex: 1 1 auto; }
+.hub-installed-badge {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  background: rgba(61, 214, 140, 0.16);
+  color: #3dd68c;
+}
+html[data-theme="light"] .hub-installed-badge {
+  background: rgba(19, 115, 51, 0.12);
+  color: #137333;
+}
+.hub-llm-active-btn.is-active {
+  border-color: rgba(61, 214, 140, 0.55);
+  background: rgba(61, 214, 140, 0.14);
+  color: #3dd68c;
+  cursor: default;
+  opacity: 1;
+}
+html[data-theme="light"] .hub-llm-active-btn.is-active {
+  border-color: rgba(19, 115, 51, 0.45);
+  background: rgba(19, 115, 51, 0.1);
+  color: #137333;
+}
+.hub-delete-btn { flex: 0 0 auto; white-space: nowrap; }
+.hub-card-actions .hub-delete-btn:first-child { flex: 1 1 auto; }
 .hub-view-link {
   flex: 0 0 auto;
   white-space: nowrap;

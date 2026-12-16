@@ -5,6 +5,7 @@ import { openCloudModal } from "./cloud_gpu.js";
 
 let activeHubTab = "featured";
 let jobsTimer = null;
+const lastJobStates = new Map();
 
 function esc(str) {
   return String(str ?? "")
@@ -80,8 +81,20 @@ async function pollJobs() {
     const res = await fetch("/api/hub/jobs");
     if (!res.ok) return;
     const data = await res.json();
-    renderJobs(data.jobs || []);
-    const active = (data.jobs || []).some((j) => j.status === "downloading");
+    const jobs = data.jobs || [];
+    let newlyDone = false;
+    for (const j of jobs) {
+      const prev = lastJobStates.get(j.id);
+      if (prev && prev !== "done" && j.status === "done") {
+        newlyDone = true;
+      }
+      lastJobStates.set(j.id, j.status);
+    }
+    renderJobs(jobs);
+    if (newlyDone) {
+      await selectHubTab(activeHubTab);
+    }
+    const active = jobs.some((j) => j.status === "downloading");
     if (!active && jobsTimer) {
       clearInterval(jobsTimer);
       jobsTimer = null;
@@ -172,6 +185,41 @@ function bindCardEvents(container) {
       }
     });
   });
+  container.querySelectorAll(".hub-use-llm-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const llmId = btn.dataset.llmId;
+      if (!llmId) return;
+      btn.disabled = true;
+      const res = await fetch("/api/hub/llm_env", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ llm_active_model: llmId }),
+      });
+      if (res.ok) {
+        await loadLlms();
+      } else {
+        btn.disabled = false;
+      }
+    });
+  });
+  container.querySelectorAll(".hub-delete-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const name = btn.dataset.name || "este modelo";
+      if (!window.confirm(`¿Borrar los archivos locales de ${name}?`)) return;
+      const packId = btn.dataset.packId;
+      const body = packId
+        ? { pack_id: packId }
+        : { files: [{ subdir: btn.dataset.subdir || "checkpoints", filename: btn.dataset.filename }] };
+      const res = await fetch("/api/hub/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        await selectHubTab(activeHubTab);
+      }
+    });
+  });
 }
 
 async function loadFeatured() {
@@ -194,6 +242,10 @@ async function loadFeatured() {
       const viewBtn = modelUrl
         ? `<a class="topbar-btn hub-view-link" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">Ver ↗</a>`
         : "";
+      const installedBadge = p.installed ? `<span class="hub-installed-badge">✓ Instalado</span>` : "";
+      const mainBtn = p.installed
+        ? `<button type="button" class="hub-delete-btn danger" data-pack-id="${esc(p.id)}" data-name="${esc(p.name)}">Borrar</button>`
+        : `<button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>`;
       return `
         <div class="hub-card">
           ${renderCover(p, code, modelUrl)}
@@ -203,10 +255,11 @@ async function loadFeatured() {
             <p class="hint hub-card-desc">${esc(p.description)}</p>
             <div class="hub-card-foot">
               ${fitBadge(p.fit)}
+              ${installedBadge}
             </div>
           </div>
           <div class="hub-card-actions">
-            <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>
+            ${mainBtn}
             ${viewBtn}
           </div>
         </div>
@@ -241,6 +294,16 @@ async function loadLlms() {
       const viewBtn = modelUrl
         ? `<a class="topbar-btn hub-view-link" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">Ver ↗</a>`
         : "";
+      let actionHtml = "";
+      if (p.installed) {
+        const useBtn = p.active
+          ? `<button type="button" class="hub-llm-active-btn is-active" disabled>✓ Activo</button>`
+          : `<button type="button" class="hub-use-llm-btn primary" data-llm-id="${esc(p.id)}">Usar</button>`;
+        const delBtn = `<button type="button" class="hub-delete-btn danger" data-pack-id="${esc(p.id)}" data-name="${esc(p.name)}">Borrar</button>`;
+        actionHtml = `${useBtn}${delBtn}`;
+      } else {
+        actionHtml = `<button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>`;
+      }
       return `
         <div class="hub-card">
           ${renderCover(p, "LLM", modelUrl)}
@@ -253,7 +316,7 @@ async function loadLlms() {
             </div>
           </div>
           <div class="hub-card-actions">
-            <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="${esc(target)}">Instalar</button>
+            ${actionHtml}
             ${viewBtn}
           </div>
         </div>
@@ -307,9 +370,13 @@ async function runSearch() {
       const viewBtn = modelUrl
         ? `<a class="topbar-btn hub-view-link${canInstall ? "" : " is-full"}" href="${esc(modelUrl)}" target="_blank" rel="noopener noreferrer">${canInstall ? "Ver ↗" : `Ver en ${esc(it.source)} ↗`}</a>`
         : "";
-      const installBtn = canInstall
-        ? `<button type="button" class="hub-install-btn primary" data-label="${esc(it.name)}" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-url="${esc(it.download_url)}" data-target="${esc(target)}">Instalar</button>`
-        : "";
+      const installedBadge = it.installed ? `<span class="hub-installed-badge">✓ Instalado</span>` : "";
+      let installBtn = "";
+      if (canInstall) {
+        installBtn = it.installed
+          ? `<button type="button" class="hub-delete-btn danger" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-name="${esc(it.name)}">Borrar</button>`
+          : `<button type="button" class="hub-install-btn primary" data-label="${esc(it.name)}" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-url="${esc(it.download_url)}" data-target="${esc(target)}">Instalar</button>`;
+      }
       return `
         <div class="hub-card">
           ${renderCover(it, pillLabel, modelUrl)}
@@ -319,6 +386,7 @@ async function runSearch() {
             ${triggers}
             <div class="hub-card-foot">
               ${fitBadge(it.fit)}
+              ${installedBadge}
             </div>
           </div>
           <div class="hub-card-actions">${installBtn}${viewBtn}</div>
