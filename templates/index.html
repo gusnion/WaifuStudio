@@ -46,6 +46,7 @@
       <button id="tab-oc" class="tab" type="button"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>OC Maker</button>
     </nav>
     <div class="topbar-actions">
+      <button id="btn-model-hub" class="topbar-btn" type="button" title="Buscador de modelos HuggingFace y Civitai (estilo LM Studio)" aria-label="Model Hub">Modelos</button>
       <button id="btn-cloud-gpu" class="topbar-btn cloud-gpu-btn" type="button" title="Configurar GPU Local o Nube" aria-label="GPU Local o Nube">
         <span id="cloud-gpu-dot" class="cloud-gpu-dot" aria-hidden="true"></span>
         <span id="cloud-gpu-label">GPU</span>
@@ -2527,6 +2528,52 @@
             <span>Conecta cualquier servidor ComfyUI pegando su URL (Vast.ai, Colab o un segundo PC en casa).</span>
           </button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="model-hub-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="model-hub-title">
+    <div class="modal-box model-hub-modal-box">
+      <div class="modal-header">
+        <h2 id="model-hub-title">Model Hub (HuggingFace + Civitai)</h2>
+        <span id="hub-hw-badge" class="hint">Detectando GPU...</span>
+        <button id="btn-model-hub-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="cloud-mode-tabs">
+          <button type="button" class="hub-tab-btn active" data-hub-tab="featured">Destacados (1 clic)</button>
+          <button type="button" class="hub-tab-btn" data-hub-tab="civitai">Civitai</button>
+          <button type="button" class="hub-tab-btn" data-hub-tab="huggingface">HuggingFace</button>
+          <button type="button" class="hub-tab-btn" data-hub-tab="tokens">Tokens API</button>
+        </div>
+
+        <div id="hub-search-bar" class="hub-search-bar hidden">
+          <input id="hub-search-input" type="text" placeholder="Buscar modelo o LoRA (ej. anime, sdxl, minimax, wan)...">
+          <select id="hub-search-type">
+            <option value="Checkpoint">Checkpoints</option>
+            <option value="LORA">LoRAs</option>
+          </select>
+          <button id="btn-hub-search" type="button" class="primary">Buscar</button>
+        </div>
+
+        <div id="hub-tokens-pane" class="hidden">
+          <p class="hint">Tus tokens se guardan <strong>unicamente en local</strong> (<code>data/hub_config.json</code>, nunca en Git). Opcionales, pero recomendados para descargas rapidas y modelos Civitai.</p>
+          <div class="cloud-modal-grid">
+            <label class="cloud-full">HuggingFace Token (Read)
+              <input id="hub-hf-token" type="password" placeholder="hf_...">
+            </label>
+            <label class="cloud-full">Civitai API Key
+              <input id="hub-civitai-key" type="password" placeholder="API key de civitai.com/user/account">
+            </label>
+          </div>
+          <div class="cloud-actions-row">
+            <button id="btn-hub-save-tokens" type="button" class="primary">Guardar tokens en local</button>
+            <span id="hub-tokens-status" class="hint"></span>
+          </div>
+        </div>
+
+        <div id="hub-results" class="hub-results"></div>
+        <div id="hub-jobs" class="hub-jobs"></div>
       </div>
     </div>
   </div>

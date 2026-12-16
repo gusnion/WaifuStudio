@@ -1,0 +1,252 @@
+// Model Hub UI estilo LM Studio: HuggingFace + Civitai + semaforo de hardware + descarga 1-clic (T30-05).
+
+import { $, on } from "../dom.js";
+import { openCloudModal } from "./cloud_gpu.js";
+
+let activeHubTab = "featured";
+let jobsTimer = null;
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function fitBadge(fit) {
+  const lvl = fit?.level || "unknown";
+  const lbl = fit?.label || "Sin datos";
+  const cloudBtn = fit?.recommend_cloud
+    ? ` <button type="button" class="hub-open-cloud-btn">Usar GPU Nube</button>`
+    : "";
+  return `<span class="hub-fit fit-${esc(lvl)}">${esc(lbl)}</span>${cloudBtn}`;
+}
+
+function renderJobs(jobs) {
+  const el = $("hub-jobs");
+  if (!el) return;
+  if (!jobs || !jobs.length) {
+    el.innerHTML = "";
+    return;
+  }
+  el.innerHTML = jobs
+    .slice(-3)
+    .reverse()
+    .map((j) => {
+      const state = j.status === "done"
+        ? `Listo (${j.files_done}/${j.files_total})`
+        : j.status === "error"
+          ? `Error: ${j.error}`
+          : `Descargando ${j.current_file || "..."} (${j.files_done}/${j.files_total}) -> ${j.target.toUpperCase()}`;
+      return `<div class="hub-job-row"><strong>${esc(j.label)}</strong> · ${esc(state)}</div>`;
+    })
+    .join("");
+}
+
+async function pollJobs() {
+  try {
+    const res = await fetch("/api/hub/jobs");
+    if (!res.ok) return;
+    const data = await res.json();
+    renderJobs(data.jobs || []);
+    const active = (data.jobs || []).some((j) => j.status === "downloading");
+    if (!active && jobsTimer) {
+      clearInterval(jobsTimer);
+      jobsTimer = null;
+    }
+  } catch {
+    // ignore transient poll errors
+  }
+}
+
+function startJobsPoll() {
+  if (jobsTimer) return;
+  jobsTimer = setInterval(pollJobs, 3000);
+}
+
+async function triggerInstall(payload) {
+  const res = await fetch("/api/hub/install", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    renderJobs([{ label: payload.label || "Error", status: "error", error: data.error || "Fallo al iniciar descarga" }]);
+    return;
+  }
+  await pollJobs();
+  startJobsPoll();
+}
+
+function bindCardEvents(container) {
+  container.querySelectorAll(".hub-open-cloud-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      $("model-hub-modal")?.classList.add("hidden");
+      openCloudModal("gcp");
+    });
+  });
+  container.querySelectorAll(".hub-install-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const packId = btn.dataset.packId;
+      const target = btn.dataset.target || "auto";
+      if (packId) {
+        await triggerInstall({ pack_id: packId, target });
+      } else {
+        await triggerInstall({
+          label: btn.dataset.label || "Modelo",
+          target,
+          files: [{
+            filename: btn.dataset.filename,
+            subdir: btn.dataset.subdir || "checkpoints",
+            url: btn.dataset.url,
+          }],
+        });
+      }
+    });
+  });
+}
+
+async function loadFeatured() {
+  const box = $("hub-results");
+  if (!box) return;
+  box.innerHTML = `<p class="hint">Cargando packs destacados...</p>`;
+  const res = await fetch("/api/hub/featured");
+  const data = await res.json();
+  if ($("hub-hw-badge")) {
+    $("hub-hw-badge").textContent = data.vram_gb ? `${data.gpu_name} · ${data.vram_gb} GB VRAM` : "Sin GPU activa";
+  }
+  box.innerHTML = (data.packs || [])
+    .map((p) => `
+      <div class="hub-card">
+        <div class="hub-card-head">
+          <strong>${esc(p.name)}</strong>
+          <span>${esc(p.size_gb)} GB</span>
+        </div>
+        <p class="hint">${esc(p.description)}</p>
+        <div class="hub-card-foot">
+          ${fitBadge(p.fit)}
+          <div class="hub-card-actions">
+            <button type="button" class="hub-install-btn primary" data-pack-id="${esc(p.id)}" data-target="auto">Instalar (1 clic)</button>
+            <button type="button" class="hub-install-btn" data-pack-id="${esc(p.id)}" data-target="gcp">En GCP</button>
+          </div>
+        </div>
+      </div>
+    `)
+    .join("");
+  bindCardEvents(box);
+}
+
+async function runSearch() {
+  const box = $("hub-results");
+  if (!box) return;
+  const q = $("hub-search-input")?.value?.trim() || "";
+  const type = $("hub-search-type")?.value || "Checkpoint";
+  box.innerHTML = `<p class="hint">Buscando en ${esc(activeHubTab)}...</p>`;
+  const url = `/api/hub/search?source=${encodeURIComponent(activeHubTab)}&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`;
+  const res = await fetch(url);
+  const data = await res.json();
+  if (!res.ok) {
+    box.innerHTML = `<p class="hint error">${esc(data.error || "Error consultando API")}</p>`;
+    return;
+  }
+  if ($("hub-hw-badge")) {
+    $("hub-hw-badge").textContent = data.vram_gb ? `${data.gpu_name} · ${data.vram_gb} GB VRAM` : "Sin GPU activa";
+  }
+  const items = data.items || [];
+  if (!items.length) {
+    box.innerHTML = `<p class="hint">Sin resultados para esa busqueda.</p>`;
+    return;
+  }
+  box.innerHTML = items
+    .map((it) => {
+      const canInstall = Boolean(it.download_url && it.filename);
+      const triggers = it.triggers?.length ? `<div class="hint">Triggers: ${esc(it.triggers.slice(0, 4).join(", "))}</div>` : "";
+      const action = canInstall
+        ? `<button type="button" class="hub-install-btn primary" data-label="${esc(it.name)}" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "checkpoints")}" data-url="${esc(it.download_url)}" data-target="auto">Instalar</button>`
+        : `<a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" class="topbar-btn">Ver en ${esc(it.source)}</a>`;
+      return `
+        <div class="hub-card">
+          <div class="hub-card-head">
+            <strong>${esc(it.name)}</strong>
+            <span>${esc(it.size_gb)} GB · ${Number(it.downloads || 0).toLocaleString()} dl</span>
+          </div>
+          ${triggers}
+          <div class="hub-card-foot">
+            ${fitBadge(it.fit)}
+            <div class="hub-card-actions">${action}</div>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+  bindCardEvents(box);
+}
+
+async function loadTokensStatus() {
+  const res = await fetch("/api/hub/config");
+  if (!res.ok) return;
+  const data = await res.json();
+  if ($("hub-tokens-status")) {
+    $("hub-tokens-status").textContent = `HF: ${data.has_hf_token ? "guardado" : "vacio"} · Civitai: ${data.has_civitai_key ? "guardado" : "vacio"}`;
+  }
+}
+
+function selectHubTab(tab) {
+  activeHubTab = tab;
+  document.querySelectorAll(".hub-tab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.hubTab === tab);
+  });
+  const isSearch = tab === "civitai" || tab === "huggingface";
+  $("hub-search-bar")?.classList.toggle("hidden", !isSearch);
+  $("hub-search-type")?.classList.toggle("hidden", tab !== "civitai");
+  $("hub-tokens-pane")?.classList.toggle("hidden", tab !== "tokens");
+  $("hub-results")?.classList.toggle("hidden", tab === "tokens");
+  if (tab === "featured") loadFeatured();
+  else if (tab === "tokens") loadTokensStatus();
+  else runSearch();
+}
+
+export function initModelHub() {
+  const modal = $("model-hub-modal");
+  if (!modal) return;
+
+  on("btn-model-hub", "click", () => {
+    modal.classList.remove("hidden");
+    selectHubTab(activeHubTab);
+    pollJobs();
+  });
+
+  on("btn-model-hub-close", "click", () => modal.classList.add("hidden"));
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) modal.classList.add("hidden");
+  });
+
+  document.querySelectorAll(".hub-tab-btn").forEach((b) => {
+    b.addEventListener("click", () => selectHubTab(b.dataset.hubTab || "featured"));
+  });
+
+  on("btn-hub-search", "click", runSearch);
+  $("hub-search-input")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") runSearch();
+  });
+
+  on("btn-hub-save-tokens", "click", async () => {
+    const hf_token = $("hub-hf-token")?.value?.trim();
+    const civitai_api_key = $("hub-civitai-key")?.value?.trim();
+    const body = {};
+    if (hf_token) body.hf_token = hf_token;
+    if (civitai_api_key) body.civitai_api_key = civitai_api_key;
+    const res = await fetch("/api/hub/config", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (res.ok) {
+      if ($("hub-hf-token")) $("hub-hf-token").value = "";
+      if ($("hub-civitai-key")) $("hub-civitai-key").value = "";
+      await loadTokensStatus();
+    }
+  });
+}
