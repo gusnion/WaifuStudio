@@ -8,6 +8,7 @@ URL="http://127.0.0.1:${PORT}"
 
 if ! curl -sf "${URL}/api/health" >/dev/null 2>&1; then
   if command -v systemctl >/dev/null 2>&1 && systemctl --user list-unit-files waifustudio.service >/dev/null 2>&1; then
+    systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY 2>/dev/null || true
     systemctl --user start waifustudio.service
   else
     "$ROOT/start.sh"

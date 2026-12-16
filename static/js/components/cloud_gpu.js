@@ -94,7 +94,11 @@ function renderStatus(data) {
 
   if ($("cloud-gcp-account")) {
     const acc = data?.gcp_account || "";
-    $("cloud-gcp-account").textContent = acc ? `Cuenta GCP: ${acc}` : "Cuenta GCP: no conectada (usa el boton para iniciar sesion)";
+    if (acc) {
+      $("cloud-gcp-account").textContent = `Cuenta GCP: ${acc}`;
+    } else if (vm.vm_state && vm.vm_state !== "UNKNOWN") {
+      $("cloud-gcp-account").textContent = "Cuenta GCP: no conectada (usa el boton para iniciar sesion)";
+    }
   }
   if ($("cloud-gcp-project")) $("cloud-gcp-project").value = cfg.project_id || "";
   if ($("cloud-gcp-zone")) $("cloud-gcp-zone").value = cfg.zone || "us-east4-c";
