@@ -3153,13 +3153,14 @@ html[data-theme="light"] .cloud-gpu-dot.is-standby { background: #b26a00; }
 }
 .v3-summary-row {
   display: flex;
-  justify-content: space-between;
   align-items: center;
+  justify-content: space-between;
   gap: 0.75rem;
-  flex-wrap: wrap;
-  min-height: 54px;
+  flex-wrap: nowrap;
+  height: 52px;
+  min-height: 52px;
   flex-shrink: 0;
-  padding: 0.65rem 0.85rem;
+  padding: 0.5rem 0.85rem;
   border-radius: 10px;
   background: var(--panel-2);
   border: 1px solid var(--border);
@@ -3167,22 +3168,29 @@ html[data-theme="light"] .cloud-gpu-dot.is-standby { background: #b26a00; }
   font-size: 0.85rem;
 }
 .v3-summary-main {
+  flex: 1 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 0.55rem;
-  flex: 1 1 auto;
-  min-width: 0;
+  gap: 0.5rem;
+  overflow: hidden;
 }
 .cloud-gpu-summary-text {
   color: var(--text);
   line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 #btn-cloud-set-default {
-  min-width: 175px;
+  flex: 0 0 auto;
+  width: 178px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-shrink: 0;
+  text-align: center;
   white-space: nowrap;
 }
 #btn-cloud-set-default.is-current-default {
@@ -3215,6 +3223,9 @@ html[data-theme="light"] #btn-cloud-set-default.is-current-default {
   color: inherit;
   cursor: pointer;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .cloud-mode-btn svg { flex-shrink: 0; opacity: 0.85; }
 .cloud-mode-btn.active {

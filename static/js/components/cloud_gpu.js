@@ -114,11 +114,12 @@ function renderStatus(data) {
     .replace(/NVIDIA\s+GeForce\s+/i, "")
     .replace(/NVIDIA\s+/i, "")
     .trim();
-  const standbyShort = spec.name
+  const standbyGpuName = spec.name
     ? (/\d+\s*GB/i.test(cleanSpecName) || !spec.vram_gb
-        ? `${cleanSpecName} (Standby)`
-        : `${cleanSpecName} ${spec.vram_gb}GB (Standby)`)
-    : "Standby";
+        ? cleanSpecName
+        : `${cleanSpecName} ${spec.vram_gb}GB`)
+    : "GPU Nube";
+  const standbyShort = spec.name ? `${standbyGpuName} (Standby)` : "Standby";
 
   if (dot) {
     dot.classList.toggle("is-online", online);
@@ -145,16 +146,16 @@ function renderStatus(data) {
     quickStop.classList.toggle("hidden", !showQuick);
   }
   if (summary) {
+    let summaryText = "";
     if (!online) {
       if (mode === "gcp") {
-        const vmState = vm.vm_state && vm.vm_state !== "UNKNOWN" ? ` · VM lista` : "";
-        summary.textContent = `Google Cloud en espera (${standbyShort}) · Se encenderá al generar${vm.vm_state === "TERMINATED" ? vmState : ""}`;
+        summaryText = `GCP · ${standbyGpuName} en espera (se enciende al generar)`;
       } else if (mode === "runpod") {
-        summary.textContent = `RunPod en espera (${standbyShort}) · Listo para encender`;
+        summaryText = `RunPod · ${standbyGpuName} en espera`;
       } else if (mode === "remote") {
-        summary.textContent = "Servidor externo desconectado · Revisa la dirección";
+        summaryText = "Servidor externo desconectado · Revisa la dirección";
       } else {
-        summary.textContent = "Tu PC sin motor activo · Inicia ComfyUI o elige GPU en nube";
+        summaryText = "Tu PC sin motor activo · Inicia ComfyUI o usa Nube";
       }
     } else {
       const gpuLabel = gpu ? `${cleanGpuName} ${gpu.vram_total_gb} GB VRAM` : "GPU lista";
@@ -168,8 +169,10 @@ function renderStatus(data) {
         }
         parts.push(`Auto-apagado ${cfg.idle_shutdown_min || 20} min`);
       }
-      summary.textContent = parts.join(" · ");
+      summaryText = parts.join(" · ");
     }
+    summary.textContent = summaryText;
+    summary.title = summaryText;
   }
 
   const gcpExists = vm.vm_state === "RUNNING" || vm.vm_state === "TERMINATED";
