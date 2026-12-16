@@ -2575,25 +2575,40 @@
         <h2 id="cloud-wizard-title">Bienvenido a WaifuStudio v3.0 — Elige tu GPU</h2>
         <button id="btn-cloud-wizard-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
       </div>
-      <div class="modal-body">
-        <p class="hint">Tus imagenes, personajes OC y base de datos viven <strong>siempre en tu PC</strong>. Solo eliges donde corre la tarjeta grafica.</p>
-        <div class="cloud-wizard-cards">
-          <button type="button" class="cloud-wizard-card" data-wizard-choice="local">
-            <strong>En mi PC (Local)</strong>
-            <span>Gratis. Ideal si tienes GPU NVIDIA (8 GB+ VRAM) instalada en este equipo.</span>
-          </button>
-          <button type="button" class="cloud-wizard-card" data-wizard-choice="runpod">
-            <strong>Mi Nube Privada: RunPod</strong>
-            <span>Mas facil sin terminal. Solo pega tu API Key y alquila RTX 4090 (24 GB) por hora. Bono $5-$500 al cargar $10.</span>
-          </button>
-          <button type="button" class="cloud-wizard-card" data-wizard-choice="gcp">
-            <strong>Mi Nube Privada: Google Cloud (L4)</strong>
-            <span>Ideal si tienes creditos de Google Cloud / Google AI Ultra. NVIDIA L4 24 GB con auto-apagado.</span>
-          </button>
-          <button type="button" class="cloud-wizard-card" data-wizard-choice="remote">
-            <strong>Vast.ai / Otra Nube / LAN</strong>
-            <span>Conecta cualquier servidor ComfyUI pegando su URL (Vast.ai, Colab o un segundo PC en casa).</span>
-          </button>
+      <div class="modal-body v3-modal-body">
+        <div class="v3-step-card">
+          <div class="v3-step-title">1. ELIGE DÓNDE CORRE TU TARJETA GRÁFICA</div>
+          <p class="hint">Tus imágenes, personajes OC y base de datos viven <strong>siempre en tu PC</strong>. Solo eliges dónde corre el motor de generación.</p>
+          <div class="cloud-wizard-cards">
+            <button type="button" class="cloud-wizard-card" data-wizard-choice="local">
+              <div class="v3-wizard-card-head">
+                <strong>En mi PC (Local)</strong>
+                <span class="hub-family-pill">LOCAL · GRATIS</span>
+              </div>
+              <span>Gratis. Ideal si tienes GPU NVIDIA (8 GB+ VRAM) instalada en este equipo.</span>
+            </button>
+            <button type="button" class="cloud-wizard-card" data-wizard-choice="runpod">
+              <div class="v3-wizard-card-head">
+                <strong>Mi Nube Privada: RunPod</strong>
+                <span class="hub-family-pill">RECOMENDADO · 24 GB</span>
+              </div>
+              <span>Más fácil sin terminal. Solo pega tu API Key y alquila RTX 4090 (24 GB) por hora. Bono $5-$500 al cargar $10.</span>
+            </button>
+            <button type="button" class="cloud-wizard-card" data-wizard-choice="gcp">
+              <div class="v3-wizard-card-head">
+                <strong>Mi Nube Privada: Google Cloud (L4)</strong>
+                <span class="hub-family-pill">CRÉDITOS GCP · 24 GB</span>
+              </div>
+              <span>Ideal si tienes créditos de Google Cloud / Google AI Ultra. NVIDIA L4 24 GB con auto-apagado.</span>
+            </button>
+            <button type="button" class="cloud-wizard-card" data-wizard-choice="remote">
+              <div class="v3-wizard-card-head">
+                <strong>Vast.ai / Otra Nube / LAN</strong>
+                <span class="hub-family-pill">UNIVERSAL</span>
+              </div>
+              <span>Conecta cualquier servidor ComfyUI pegando su URL (Vast.ai, Colab o un segundo PC en casa).</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

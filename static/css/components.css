@@ -3306,25 +3306,37 @@ html[data-theme="light"] .v3-tip-badge::after {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
-  margin-top: 0.9rem;
+  margin-top: 0.25rem;
 }
 .cloud-wizard-card {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 0.45rem;
   text-align: left;
   padding: 0.9rem;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--panel-2);
-  color: inherit;
+  background: var(--panel);
+  color: var(--text);
   cursor: pointer;
 }
 .cloud-wizard-card:hover {
   border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
 }
-.cloud-wizard-card span { font-size: 0.8rem; opacity: 0.85; }
+.v3-wizard-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.cloud-wizard-card > span {
+  font-size: 0.8rem;
+  color: var(--muted);
+  line-height: 1.38;
+}
 
 /* Model Hub estilo LM Studio (T30-05) */
 .model-hub-modal-box { max-width: 860px; width: 94vw; max-height: 86vh; }
