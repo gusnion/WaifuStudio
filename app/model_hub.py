@@ -163,14 +163,14 @@ FEATURED_LLMS: list[dict[str, Any]] = [
         "role": "Tags + Prosa + Vídeo + Editor",
         "source": "huggingface",
         "repo": "TRYZER01/Qwen3.5-4B-Danbooru-Prompt-Generator",
-        "size_gb": 2.6,
+        "size_gb": 2.71,
         "min_ram_gb": 6.0,
         "description": "Rápido en CPU (>2x vs 9B). Entiende español/inglés, tags Danbooru sin censura, prosa natural, prompts de vídeo y Editor.",
         "files": [
             {
-                "filename": "Qwen3.5-4B-Danbooru-Prompt-Generator-Q4_K_M.gguf",
+                "filename": "Qwen3.5-4B-anime.gguf",
                 "subdir": "llm/qwen35-4b-danbooru",
-                "url": "https://huggingface.co/TRYZER01/Qwen3.5-4B-Danbooru-Prompt-Generator/resolve/main/Qwen3.5-4B-Danbooru-Prompt-Generator-Q4_K_M.gguf",
+                "url": "https://huggingface.co/TRYZER01/Qwen3.5-4B-Danbooru-Prompt-Generator/resolve/main/gguf/Qwen3.5-4B-anime.gguf",
             }
         ],
     },
@@ -180,16 +180,21 @@ FEATURED_LLMS: list[dict[str, Any]] = [
         "family": "llm",
         "role": "Máxima Calidad + Visión",
         "source": "huggingface",
-        "repo": "oldhag88/Qwen3.5-9B-NSFW-Captioning-v5-GGUF",
-        "size_gb": 6.2,
+        "repo": "mradermacher/qwen3.5-9b-nsfw-captioning-v5-GGUF",
+        "size_gb": 6.25,
         "min_ram_gb": 12.0,
         "description": "Máxima calidad en prosa/vídeo + Visión multimodal (Describir imagen con mmproj). Ideal para 16-32 GB RAM.",
         "files": [
             {
-                "filename": "Qwen3.5-9B-NSFW-Captioning-v5-Q4_K_M.gguf",
-                "subdir": "llm/qwen35-9b-captioning",
-                "url": "https://huggingface.co/oldhag88/Qwen3.5-9B-NSFW-Captioning-v5-GGUF/resolve/main/Qwen3.5-9B-NSFW-Captioning-v5-Q4_K_M.gguf",
-            }
+                "filename": "qwen3.5-9b-nsfw-captioning-v5.Q4_K_M.gguf",
+                "subdir": "llm/qwen35-9b-nsfw-captioning",
+                "url": "https://huggingface.co/mradermacher/qwen3.5-9b-nsfw-captioning-v5-GGUF/resolve/main/qwen3.5-9b-nsfw-captioning-v5.Q4_K_M.gguf",
+            },
+            {
+                "filename": "qwen3.5-9b-nsfw-captioning-v5.mmproj-Q8_0.gguf",
+                "subdir": "llm/qwen35-9b-nsfw-captioning",
+                "url": "https://huggingface.co/mradermacher/qwen3.5-9b-nsfw-captioning-v5-GGUF/resolve/main/qwen3.5-9b-nsfw-captioning-v5.mmproj-Q8_0.gguf",
+            },
         ],
     },
     {
@@ -199,14 +204,14 @@ FEATURED_LLMS: list[dict[str, Any]] = [
         "role": "Tags Instantáneos EN",
         "source": "huggingface",
         "repo": "cooperdk/BooruNL-0.8B-GGUF",
-        "size_gb": 0.6,
+        "size_gb": 0.63,
         "min_ram_gb": 2.0,
         "description": "Instantáneo en cualquier CPU (<1 GB RAM). Extrae tags Danbooru exactos desde inglés.",
         "files": [
             {
-                "filename": "BooruNL-0.8B-Q4_K_M.gguf",
+                "filename": "BooruNL-0.8B-Q6_K.gguf",
                 "subdir": "llm/boorunl-0.8b",
-                "url": "https://huggingface.co/cooperdk/BooruNL-0.8B-GGUF/resolve/main/BooruNL-0.8B-Q4_K_M.gguf",
+                "url": "https://huggingface.co/cooperdk/BooruNL-0.8B-GGUF/resolve/main/BooruNL-0.8B-Q6_K.gguf",
             }
         ],
     },
@@ -224,7 +229,7 @@ FEATURED_LLMS: list[dict[str, Any]] = [
             {
                 "filename": "TIPO-v2.1-1B-A200M-Q8_0.gguf",
                 "subdir": "llm/tipo-v21-1b",
-                "url": "https://huggingface.co/KBlueLeaf/TIPO-v2.1-1B-A200M/resolve/main/TIPO-v2.1-1B-A200M-Q8_0.gguf",
+                "url": "https://huggingface.co/KBlueLeaf/TIPO-v2.1-1B-A200M/resolve/main/gguf/TIPO-v2.1-1B-A200M-Q8_0.gguf",
             }
         ],
     },
@@ -240,9 +245,9 @@ FEATURED_LLMS: list[dict[str, Any]] = [
         "description": "Chat general sin censura muy ligero en CPU para asistencia rápida.",
         "files": [
             {
-                "filename": "Qwen3.5-2B-heretic-Q4_K_M.gguf",
+                "filename": "Qwen3.5-2B-heretic-Q6_K.gguf",
                 "subdir": "llm/qwen35-2b-heretic",
-                "url": "https://huggingface.co/Abiray/Qwen3.5-2B-heretic-GGUF/resolve/main/Qwen3.5-2B-heretic-Q4_K_M.gguf",
+                "url": "https://huggingface.co/Abiray/Qwen3.5-2B-heretic-GGUF/resolve/main/Qwen3.5-2B-heretic-Q6_K.gguf",
             }
         ],
     },
