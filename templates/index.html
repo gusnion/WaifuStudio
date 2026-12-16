@@ -1602,17 +1602,32 @@
 
     </section>
 
-    <section id="panel-addons" class="panel" hidden>
+    <section id="panel-addons" class="panel tab-canonical-layout design-v2" hidden>
       <div class="controls tab-sidebar">
         <div class="addon-sidebar">
-          <h2>Packs Curados &amp; Addons</h2>
-          <p class="field-hint">Importa Packs Curados (<code>pack.json</code>: estilos, poses, outfits, camaras de video) o extensiones comunitarias (<code>addon.json</code>).</p>
-          <input id="addon-file" type="file" accept=".zip,application/zip">
-          <button id="btn-addon-import" class="primary" type="button" disabled>Import addon</button>
-          <p id="addons-status" class="status">Listo</p>
+          <div class="v3-step-card">
+            <div class="v3-step-title">1. IMPORTAR PACK O ADDON</div>
+            <p class="hint">Sube un archivo .zip de Pack Curado o de extensión comunitaria.</p>
+            <input id="addon-file" class="v3-file-input" type="file" accept=".zip,application/zip">
+            <button id="btn-addon-import" class="primary" type="button" disabled>Importar (.zip)</button>
+            <p id="addons-status" class="status">Listo</p>
+          </div>
+          <div class="v3-step-card">
+            <div class="v3-step-title">2. PACKS CURADOS</div>
+            <ul class="v3-packs-bullets">
+              <li>Estilos y recetas calibradas para Anima y SDXL.</li>
+              <li>Poses y outfits listos para tus personajes OC.</li>
+              <li>Recetas de cámara e iluminación para vídeo.</li>
+            </ul>
+            <a class="topbar-btn v3-patreon-link" href="https://www.patreon.com/gusnon" target="_blank" rel="noopener noreferrer">Ver packs en Patreon ↗</a>
+          </div>
         </div>
       </div>
       <div class="tab-viewport">
+        <div class="v3-packs-header">
+          <h2>Biblioteca instalada</h2>
+          <span id="packs-total-badge" class="hub-family-pill">0 instalados</span>
+        </div>
         <div id="addons-list" class="addons-list"></div>
       </div>
     </section>

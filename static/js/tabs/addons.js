@@ -20,16 +20,83 @@ async function loadAddons() {
   if (!box) return;
   box.replaceChildren();
   try {
-    const response = await fetch("/api/addons", { cache: "no-store" });
-    const data = await response.json();
+    const [addonsRes, packsRes] = await Promise.all([
+      fetch("/api/addons", { cache: "no-store" }),
+      fetch("/api/packs", { cache: "no-store" }).catch(() => null),
+    ]);
+    const data = await addonsRes.json().catch(() => ({}));
+    const packsData = packsRes && packsRes.ok ? await packsRes.json().catch(() => ({})) : {};
     const items = data.items || [];
-    if (!items.length) {
-      const empty = document.createElement("p");
-      empty.className = "field-hint";
-      empty.textContent = "No hay addons instalados.";
+    const packs = packsData.packs || [];
+
+    const total = packs.length + items.length;
+    const badge = document.getElementById("packs-total-badge");
+    if (badge) {
+      badge.textContent = `${total} instalado${total === 1 ? "" : "s"}`;
+    }
+
+    if (!total) {
+      const empty = document.createElement("div");
+      empty.className = "v3-empty-state";
+      empty.innerHTML = `
+        <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
+          <line x1="12" y1="22.08" x2="12" y2="12"/>
+        </svg>
+        <h3>Tu biblioteca está vacía</h3>
+        <p>Importa un archivo <code>.zip</code> desde el panel izquierdo para añadir Packs Curados (estilos, poses, outfits) o Addons comunitarios.</p>
+      `;
       box.appendChild(empty);
       return;
     }
+
+    for (const pack of packs) {
+      const card = document.createElement("article");
+      card.className = "addon-card v3-pack-card";
+
+      const head = document.createElement("div");
+      head.className = "v3-pack-head";
+      const title = document.createElement("h3");
+      title.textContent = `${pack.name || pack.id} v${pack.version || "1.0"}`;
+      const pill = document.createElement("span");
+      pill.className = "hub-family-pill";
+      pill.textContent = `PACK · ${String(pack.type || "mixed").toUpperCase()}`;
+      head.append(title, pill);
+      card.appendChild(head);
+
+      if (pack.description) {
+        const desc = document.createElement("p");
+        desc.className = "v3-pack-desc";
+        desc.textContent = pack.description;
+        card.appendChild(desc);
+      }
+
+      const count = pack.item_count ?? (Array.isArray(pack.items) ? pack.items.length : 0);
+      const meta = document.createElement("p");
+      meta.className = "field-hint";
+      meta.textContent = `${count} ítem${count === 1 ? "" : "s"}${pack.author ? ` · ${pack.author}` : ""}`;
+      card.appendChild(meta);
+
+      const actions = document.createElement("div");
+      actions.className = "addon-actions";
+      const delBtn = addonButton("Eliminar", async () => {
+        const res = await fetch(`/api/packs/${encodeURIComponent(pack.id)}`, { method: "DELETE" });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          setAddonsStatus(payload.error || "No se pudo eliminar el pack", true);
+          return;
+        }
+        setAddonsStatus(`Pack eliminado: ${pack.name || pack.id}`);
+        await loadAddons();
+      });
+      delBtn.className = "danger";
+      actions.appendChild(delBtn);
+      card.appendChild(actions);
+
+      box.appendChild(card);
+    }
+
     for (const item of items) {
       const card = document.createElement("article");
       card.className = "addon-card";
@@ -65,6 +132,7 @@ async function loadAddons() {
 
 async function importAddon() {
   const input = document.getElementById("addon-file");
+  const button = document.getElementById("btn-addon-import");
   const file = input?.files?.[0];
   if (!file) {
     setAddonsStatus("Selecciona un .zip", true);
@@ -80,10 +148,29 @@ async function importAddon() {
     });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) {
-      setAddonsStatus(payload.error || "Import fallido", true);
+      const errMsg = String(payload.error || "");
+      if (response.status === 400 && errMsg.toLowerCase().includes("addon.json")) {
+        const packRes = await fetch("/api/packs/import", {
+          method: "POST",
+          headers: { "Content-Type": "application/zip" },
+          body: form,
+        });
+        const packPayload = await packRes.json().catch(() => ({}));
+        if (!packRes.ok) {
+          setAddonsStatus(packPayload.error || "El ZIP no contiene addon.json ni pack.json válido", true);
+          return;
+        }
+        input.value = "";
+        if (button) button.disabled = true;
+        setAddonsStatus(`Pack instalado: ${packPayload.pack?.name || packPayload.pack?.id || ""}`);
+        await loadAddons();
+        return;
+      }
+      setAddonsStatus(errMsg || "Import fallido", true);
       return;
     }
     input.value = "";
+    if (button) button.disabled = true;
     setAddonsStatus(`Instalado desactivado: ${payload.addon?.id || ""}`);
     await loadAddons();
   } catch (error) {
