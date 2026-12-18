@@ -26,6 +26,7 @@ import { initCloudGpu } from "./components/cloud_gpu.js";
 import { initCloudWizard } from "./components/cloud_wizard.js";
 import { initModelHub } from "./components/model_hub.js";
 import { initFirstRun } from "./components/first_run.js";
+import { initOnboardingTour } from "./components/onboarding_tour.js";
 import { initTheme } from "./components/theme.js";
 import { initTooltipHelp } from "./components/tooltip_help.js";
 import { initTimelineTab, refreshTimelineMedia } from "./tabs/timeline.js";
@@ -245,7 +246,7 @@ function bind() {
       }
     }
   });
-  initHeader(); initCloudGpu(); initCloudWizard(); initModelHub(); initI18n(); initTooltipHelp(); initFirstRun(); initTheme();
+  initHeader(); initCloudGpu(); initCloudWizard(); initModelHub(); initI18n(); initTooltipHelp(); initFirstRun(); initOnboardingTour(); initTheme();
   initCompare(); initLightbox(); initPromptZones(); initPromptPopover();
   initOcPicker(); initOcTrain(); initLoras(); initVision(); initPreprompts();
   window.addEventListener("waifu:switch-tab", (event) => {

@@ -232,7 +232,7 @@ function initMoreMenu() {
     btn.setAttribute("aria-expanded", isHidden ? "false" : "true");
   });
 
-  menu.querySelectorAll("#tab-addons, #tab-guide, #btn-social, #btn-universal-reload").forEach((item) => {
+  menu.querySelectorAll("#tab-addons, #tab-guide, #btn-replay-tour, #btn-social, #btn-universal-reload").forEach((item) => {
     item.addEventListener("click", () => close());
   });
 

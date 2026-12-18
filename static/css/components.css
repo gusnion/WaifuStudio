@@ -4026,6 +4026,86 @@ html[data-theme="light"] .hub-progress-fill.is-done { background: #137333; }
   color: var(--text);
 }
 
+/* Tour Guiado Interactivo (Spotlight / Coachmarks) */
+.waifu-tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2200;
+  background: transparent;
+}
+.waifu-tour-spotlight {
+  position: fixed;
+  border-radius: 10px;
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72);
+  pointer-events: none;
+  transition: left 0.2s ease, top 0.2s ease, width 0.2s ease, height 0.2s ease;
+}
+.waifu-tour-card {
+  position: fixed;
+  width: min(360px, calc(100vw - 24px));
+  padding: 1rem 1.05rem;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  z-index: 2201;
+}
+html[data-theme="light"] .waifu-tour-card {
+  box-shadow: 0 12px 30px rgba(30, 35, 50, 0.2);
+}
+.waifu-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.waifu-tour-title {
+  font-size: 0.94rem;
+  color: var(--accent);
+}
+.waifu-tour-count {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0.1rem 0.48rem;
+}
+.waifu-tour-body {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+.waifu-tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding-top: 0.25rem;
+  border-top: 1px solid var(--border);
+}
+.waifu-tour-skip {
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  padding: 0.35rem 0.5rem;
+}
+.waifu-tour-skip:hover {
+  color: var(--text);
+}
+.waifu-tour-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
 /* Topbar compact 3-button menu */
 .topbar-nowrap { white-space: nowrap; flex-shrink: 0; }
 .topbar-more-wrap { position: relative; }

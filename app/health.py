@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from app.config import APP_ROOT, describe, load_config
 from app.enhancer import LLM_URL_ENV, server_llm_state
@@ -18,8 +20,28 @@ ENGINE_TIMEOUT = 2.0
 
 def _check_path(label: str, path, critical: bool = True) -> bool:
     exists = path.exists()
-    print(f"  {label}: {'OK' if exists else 'MISSING'}")
+    if exists:
+        status = "OK"
+    elif critical:
+        status = "MISSING"
+    else:
+        status = "WARN (opcional en modo nube)"
+    print(f"  {label}: {status}")
     return exists or not critical
+
+
+def _is_cloud_mode(cfg) -> bool:
+    if getattr(cfg, "is_remote", False):
+        return True
+    cloud_cfg = Path(cfg.data_dir) / "cloud_config.json"
+    if cloud_cfg.is_file():
+        try:
+            raw = json.loads(cloud_cfg.read_text(encoding="utf-8"))
+            if str(raw.get("mode") or "").strip().lower() in ("gcp", "runpod", "remote"):
+                return True
+        except (OSError, ValueError):
+            pass
+    return False
 
 
 def _ping_engine(url: str) -> tuple[bool, str]:
@@ -59,10 +81,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {line}")
 
     print("Rutas:")
+    local_critical = not _is_cloud_mode(cfg)
     critical_ok = True
-    critical_ok &= _check_path("comfy_root", cfg.comfy_root)
-    critical_ok &= _check_path("comfy_workflows_dir", cfg.comfy_workflows_dir)
-    critical_ok &= _check_path("comfy_output_dir", cfg.comfy_output_dir)
+    critical_ok &= _check_path("comfy_root", cfg.comfy_root, critical=local_critical)
+    critical_ok &= _check_path("comfy_workflows_dir", cfg.comfy_workflows_dir, critical=local_critical)
+    critical_ok &= _check_path("comfy_output_dir", cfg.comfy_output_dir, critical=local_critical)
     _check_path("data_dir", cfg.data_dir, critical=False)
 
     engine_ok, reason = _ping_engine(cfg.comfy_url)

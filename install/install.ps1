@@ -47,6 +47,8 @@ param(
     [switch]$SkipEngine,
     [switch]$SkipModels,
     [switch]$SkipLlm,
+    [switch]$WithModels,
+    [switch]$WithLlm,
     [switch]$Yes,
     [switch]$IncludeOptional,
     [switch]$IncludeTrainer,
@@ -59,6 +61,13 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+if (-not $WithModels -and -not $PSBoundParameters.ContainsKey('SkipModels')) {
+    $SkipModels = $true
+}
+if (-not $WithLlm -and -not $PSBoundParameters.ContainsKey('SkipLlm')) {
+    $SkipLlm = $true
+}
 
 if (-not $Root) { $Root = Split-Path -Parent $PSScriptRoot }
 $Root = [System.IO.Path]::GetFullPath($Root)
@@ -149,10 +158,17 @@ function Invoke-Preflight {
         throw 'git no encontrado en PATH. Instala Git for Windows y re-ejecuta.'
     }
     $gpus = @(Get-CimInstance -ClassName Win32_VideoController | Where-Object { $_.Name -match 'NVIDIA' })
-    if ($gpus.Count -eq 0) { throw 'No se detecto GPU NVIDIA (requerida para torch cu130).' }
-    Write-Ok ("GPU: {0}" -f $gpus[0].Name)
+    if ($gpus.Count -eq 0) {
+        if ($SkipEngine) {
+            Write-Warn 'Modo solo-nube (-SkipEngine): no se detecto GPU NVIDIA local; se usara GPU remota.'
+        } else {
+            throw 'No se detecto GPU NVIDIA (requerida para torch cu130; usa -SkipEngine para modo solo-nube).'
+        }
+    } else {
+        Write-Ok ("GPU: {0}" -f $gpus[0].Name)
+    }
     $smiCmd = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-    if ($smiCmd) {
+    if ($smiCmd -and $gpus.Count -gt 0) {
         try {
             $smiOut = (& nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader,nounits 2>$null)
             if ($smiOut) {
@@ -188,8 +204,10 @@ function Invoke-Preflight {
     $driveRoot = [System.IO.Path]::GetPathRoot($Root)
     $free = (New-Object System.IO.DriveInfo($driveRoot)).AvailableFreeSpace
     $freeGb = [math]::Round($free / 1e9, 1)
-    if ($free -lt $MinFreeBytes) {
-        throw ("Espacio libre insuficiente: {0} GB (minimo 25 GB)." -f $freeGb)
+    $requiredFreeBytes = if ($SkipEngine) { [long]1000000000 } else { $MinFreeBytes }
+    $requiredFreeLabel = if ($SkipEngine) { '1 GB' } else { '25 GB' }
+    if ($free -lt $requiredFreeBytes) {
+        throw ("Espacio libre insuficiente: {0} GB (minimo {1})." -f $freeGb, $requiredFreeLabel)
     }
     Write-Ok ("Espacio libre: {0} GB" -f $freeGb)
     if ($free -lt 125000000000 -and -not $SkipModels) {
@@ -784,8 +802,13 @@ New-Item -ItemType Directory -Force -Path (Join-Path $Root 'data'), (Join-Path $
 if ($IncludeTrainer -or ($IncludeOptional -and -not $SkipEngine)) {
     Install-Trainer
 }
-$installRecommended = Confirm-RecommendedModels
-if (-not $installRecommended) { $SkipModels = $true }
+if ($SkipModels) {
+    Write-Warn 'Modelos locales omitidos por defecto (puedes descargarlos desde Modelos en la UI o pasar -WithModels).'
+    $installRecommended = $false
+} else {
+    $installRecommended = Confirm-RecommendedModels
+    if (-not $installRecommended) { $SkipModels = $true }
+}
 Install-Models
 Register-RecommendedModels
 Install-Llm
