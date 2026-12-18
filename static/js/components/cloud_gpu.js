@@ -227,13 +227,17 @@ export async function refreshCloudStatus(checkVm = false) {
 
 export async function ensureCloudReadyForGenerate(onStatus) {
   let status = currentStatus;
-  if (!status || status?.config?.mode === "gcp" || status?.config?.mode === "runpod") {
+  if (!status || status?.config?.mode === "gcp" || status?.config?.mode === "runpod" || status?.config?.mode === "local") {
     status = await refreshCloudStatus(false);
   }
   const mode = status?.config?.mode || "local";
   const online = Boolean(status?.engine?.online);
-  if ((mode === "gcp" || mode === "runpod") && !online) {
-    onStatus?.("Encendiendo tu GPU Nube (auto-apagado de seguridad en 5 min)... espera ~30 s");
+  if ((mode === "gcp" || mode === "runpod" || mode === "local") && !online) {
+    onStatus?.(
+      mode === "local"
+        ? "Iniciando motor local en tu PC..."
+        : "Encendiendo tu GPU Nube (auto-apagado de seguridad en 5 min)... espera ~30 s"
+    );
     const res = await fetch("/api/cloud/ensure_ready", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -241,10 +245,12 @@ export async function ensureCloudReadyForGenerate(onStatus) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      throw new Error(data.error || "No se pudo despertar la GPU Nube");
+      throw new Error(data.error || "No se pudo despertar la GPU");
     }
-    await refreshCloudStatus(false);
-    onStatus?.(data.message || "GPU Nube lista. Generando...");
+    if (data.woke) {
+      await refreshCloudStatus(false);
+      onStatus?.(data.message || "Motor listo. Generando...");
+    }
   }
   return true;
 }
@@ -319,6 +325,26 @@ export function initCloudGpu() {
     const data = await res.json();
     if (!res.ok) return setFeedback(data.error || "Error cambiando a local", true);
     setFeedback("Motor en modo Local.");
+    await refreshCloudStatus(false);
+  });
+
+  on("btn-cloud-local-start", "click", async () => {
+    setFeedback("Iniciando ComfyUI en tu PC...");
+    const res = await fetch("/api/cloud/local/start", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setFeedback(data.error || "No se pudo iniciar motor local", true);
+    setFeedback(data.message || "Iniciando ComfyUI en tu PC...");
+    await refreshCloudStatus(false);
+    startPolling(3000, 25);
+  });
+
+  on("btn-cloud-local-stop", "click", async () => {
+    stopPolling();
+    setFeedback("Apagando motor local...");
+    const res = await fetch("/api/cloud/local/stop", { method: "POST" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setFeedback(data.error || "No se pudo apagar motor local", true);
+    setFeedback("Motor local detenido.");
     await refreshCloudStatus(false);
   });
 

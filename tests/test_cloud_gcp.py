@@ -172,6 +172,43 @@ class CloudGcpTests(unittest.TestCase):
         self.assertEqual(body["idle_min"], 5)
         self.assertIn("5 min", body["message"])
 
+    def test_api_local_engine_start_and_stop(self) -> None:
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd: list[str]) -> subprocess.CompletedProcess:
+            cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout="OK", stderr="")
+
+        mgr = CloudManager(self.cfg.data_dir, run_fn=fake_run)
+        mgr.save({"mode": "gcp"})
+        eng = ComfyEngine(self.cfg)
+        eng.reconfigure("http://127.0.0.1:9999", is_remote=True)
+        app = create_app(config=self.cfg)
+        app.state.cloud_manager = mgr
+        app.state.engine = eng
+        client = TestClient(app)
+
+        fake_root = self.root / "fake_app"
+        fake_root.mkdir(parents=True, exist_ok=True)
+        with patch("app.routes.cloud.APP_ROOT", fake_root):
+            r_missing = client.post("/api/cloud/local/start")
+            self.assertEqual(r_missing.status_code, 503)
+
+            (fake_root / "ComfyUI").mkdir(parents=True, exist_ok=True)
+            (fake_root / "ComfyUI" / "main.py").write_text("# comfy\n", encoding="utf-8")
+
+            r_start = client.post("/api/cloud/local/start")
+            self.assertEqual(r_start.status_code, 200)
+            self.assertTrue(r_start.json()["ok"])
+            self.assertEqual(r_start.json()["mode"], "local")
+            self.assertEqual(mgr.config.mode, "local")
+            self.assertFalse(eng.is_remote)
+
+            r_stop = client.post("/api/cloud/local/stop")
+            self.assertEqual(r_stop.status_code, 200)
+            self.assertTrue(r_stop.json()["stopped"])
+            self.assertEqual(len(cmds), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -485,15 +486,87 @@ class CloudManager:
             return {"provider": "remote", "name": "GPU Remota", "vram_gb": None}
         return {"provider": "local", "name": "GPU Local", "vram_gb": None}
 
+    def start_local_engine(self, app_root: Path, engine: Any, local_url: str) -> dict[str, Any]:
+        root = Path(app_root)
+        main_py = root / "ComfyUI" / "main.py"
+        if not main_py.is_file():
+            raise RuntimeError("ComfyUI local no esta instalado. Ejecuta install.sh --with-engine o usa GPU en la nube.")
+        if sys.platform == "win32":
+            cmd = [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(root / "scripts" / "start_engine.ps1"),
+            ]
+        else:
+            cmd = ["bash", str(root / "start_engine.sh")]
+        proc = self._run(cmd)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "error al iniciar ComfyUI local").strip()
+            raise RuntimeError(f"No se pudo iniciar motor local: {detail[:300]}")
+        self.close_tunnel()
+        self.save({"mode": "local"})
+        if engine is not None and hasattr(engine, "reconfigure"):
+            engine.reconfigure(local_url, is_remote=False)
+        return {
+            "ok": True,
+            "mode": "local",
+            "comfy_url": local_url,
+            "message": "Motor local iniciando...",
+        }
+
+    def stop_local_engine(self, app_root: Path) -> dict[str, Any]:
+        root = Path(app_root)
+        if sys.platform == "win32":
+            cmd = [
+                "powershell",
+                "-NoProfile",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+                str(root / "scripts" / "stop_engine.ps1"),
+            ]
+        else:
+            cmd = ["bash", str(root / "stop_engine.sh")]
+        proc = self._run(cmd)
+        if proc.returncode != 0:
+            detail = (proc.stderr or proc.stdout or "error al detener ComfyUI local").strip()
+            raise RuntimeError(f"No se pudo detener motor local: {detail[:300]}")
+        return {"ok": True, "stopped": True}
+
     def ensure_engine_ready(
         self,
         engine: Any,
         *,
         auto_wake_idle_min: int = 5,
         wait_s: float = 45.0,
+        app_root: Path | None = None,
+        local_url: str | None = None,
     ) -> dict[str, Any]:
-        if self.config.mode == "local" or extract_gpu_summary(engine).get("online"):
+        if extract_gpu_summary(engine).get("online"):
             return {"ok": True, "woke": False, "idle_min": self.config.idle_shutdown_min}
+        if self.config.mode == "local":
+            root = Path(app_root) if app_root is not None else Path(__file__).resolve().parents[1]
+            if not (root / "ComfyUI" / "main.py").is_file():
+                return {"ok": True, "woke": False, "idle_min": self.config.idle_shutdown_min}
+            target_url = local_url or str(getattr(engine, "base_url", f"http://127.0.0.1:{self.config.local_port}"))
+            self.start_local_engine(root, engine, target_url)
+            deadline = time.monotonic() + max(0.0, float(wait_s))
+            while True:
+                if extract_gpu_summary(engine).get("online"):
+                    return {
+                        "ok": True,
+                        "woke": True,
+                        "idle_min": 0,
+                        "message": "Motor local activado automáticamente",
+                    }
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    break
+                time.sleep(min(1.5, rem))
+            raise RuntimeError("El motor local ComfyUI arrancó, pero aún no responde. Reintenta en unos segundos.")
         if self.config.mode == "gcp":
             self.start_vm_and_tunnel(engine)
             deadline = time.monotonic() + max(0.0, float(wait_s))

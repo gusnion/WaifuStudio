@@ -162,9 +162,36 @@ async def api_cloud_ensure_ready(request: Request):
         except Exception as exc:
             return JSONResponse(status_code=503, content={"error": str(exc)})
 
+    local_url = str(getattr(request.app.state.config, "comfy_url", DEFAULT_COMFY_URL))
     try:
-        return await asyncio.to_thread(mgr.ensure_engine_ready, eng, auto_wake_idle_min=idle_min)
+        return await asyncio.to_thread(
+            mgr.ensure_engine_ready,
+            eng,
+            auto_wake_idle_min=idle_min,
+            app_root=APP_ROOT,
+            local_url=local_url,
+        )
     except (RuntimeError, ValueError) as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+
+
+@router.post("/api/cloud/local/start")
+async def api_cloud_local_start(request: Request):
+    mgr = _manager(request)
+    eng = getattr(request.app.state, "engine", None)
+    local_url = str(getattr(request.app.state.config, "comfy_url", DEFAULT_COMFY_URL))
+    try:
+        return await asyncio.to_thread(mgr.start_local_engine, APP_ROOT, eng, local_url)
+    except RuntimeError as exc:
+        return JSONResponse(status_code=503, content={"error": str(exc)})
+
+
+@router.post("/api/cloud/local/stop")
+async def api_cloud_local_stop(request: Request):
+    mgr = _manager(request)
+    try:
+        return await asyncio.to_thread(mgr.stop_local_engine, APP_ROOT)
+    except RuntimeError as exc:
         return JSONResponse(status_code=503, content={"error": str(exc)})
 
 
