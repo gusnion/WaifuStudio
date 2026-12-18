@@ -11,7 +11,10 @@ from app.graphs import (
     ANIMA_PATCH_CLASS,
     IMG_ENC_ID,
     IMG_REF_ID,
+    INPAINT_MASK_LOAD_ID,
+    INPAINT_SET_MASK_ID,
     LORA_CLASS,
+    apply_inpaint_mask,
     apply_loras,
     patch_model,
     patch_params,
@@ -619,6 +622,22 @@ class CheckpointModelGraphTests(unittest.TestCase):
         self.assertEqual(patched["5"]["inputs"]["clip"], ["lora_1", 1])
         img2img = to_img2img(patched, "input.png", 0.65)
         self.assertEqual(img2img[IMG_ENC_ID]["inputs"]["vae"], ["1", 2])
+
+    def test_apply_inpaint_mask_connects_load_image_mask_and_set_latent_noise_mask(self):
+        img2img = to_img2img(real_graph(), "ref.png", 0.75)
+        masked = apply_inpaint_mask(img2img, "mask.png")
+
+        self.assertEqual(masked[INPAINT_MASK_LOAD_ID]["class_type"], "LoadImageMask")
+        self.assertEqual(masked[INPAINT_MASK_LOAD_ID]["inputs"]["image"], "mask.png")
+        self.assertEqual(masked[INPAINT_MASK_LOAD_ID]["inputs"]["channel"], "red")
+
+        self.assertEqual(masked[INPAINT_SET_MASK_ID]["class_type"], "SetLatentNoiseMask")
+        self.assertEqual(masked[INPAINT_SET_MASK_ID]["inputs"]["samples"], [IMG_ENC_ID, 0])
+        self.assertEqual(masked[INPAINT_SET_MASK_ID]["inputs"]["mask"], [INPAINT_MASK_LOAD_ID, 0])
+        self.assertEqual(masked["7"]["inputs"]["latent_image"], [INPAINT_SET_MASK_ID, 0])
+
+        with self.assertRaises(EngineError):
+            apply_inpaint_mask(img2img, "   ")
 
 
 if __name__ == "__main__":

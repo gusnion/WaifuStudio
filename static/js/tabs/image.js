@@ -64,9 +64,19 @@ import {
   openPrepromptModal,
   closePrepromptModal,
 } from "../components/preprompts.js";
+import { openMaskPainter } from "../components/mask_painter.js";
 
 let enhanceResetTimer = null;
 let refObjectUrl = null;
+let currentImageMaskB64 = null;
+
+function setImageMask(dataUrl) {
+  currentImageMaskB64 = dataUrl || null;
+  const clearBtn = $("btn-image-mask-clear");
+  const statusEl = $("image-mask-status");
+  if (clearBtn) clearBtn.classList.toggle("hidden", !currentImageMaskB64);
+  if (statusEl) statusEl.textContent = currentImageMaskB64 ? "Máscara lista" : "";
+}
 let imageResolutionKit = null;
 
 // Guia de prompt: la fuente de verdad es app/registry.py::PROMPT_PROFILE_INFO,
@@ -667,6 +677,9 @@ async function generate() {
   if (file) {
     payload.ref_image_b64 = await readFileBase64(file);
     payload.strength = Number($("strength").value);
+    if (currentImageMaskB64) {
+      payload.mask_b64 = currentImageMaskB64;
+    }
   }
   const btn = $("btn-generate");
   if (btn) btn.disabled = true;
@@ -832,15 +845,21 @@ function updateReferencePreview() {
   if (!file) {
     $("ref-thumb").removeAttribute("src");
     $("ref-preview").classList.add("hidden");
+    const paintBtn = $("btn-image-mask-paint");
+    if (paintBtn) paintBtn.disabled = true;
+    setImageMask(null);
     return;
   }
   refObjectUrl = URL.createObjectURL(file);
   $("ref-thumb").src = refObjectUrl;
   $("ref-preview").classList.remove("hidden");
+  const paintBtn = $("btn-image-mask-paint");
+  if (paintBtn) paintBtn.disabled = false;
 }
 
 function clearReference() {
   $("ref-image").value = "";
+  setImageMask(null);
   updateReferencePreview();
   setStatus("Referencia quitada");
 }
@@ -1011,6 +1030,21 @@ function initImageTab() {
   });
   on("btn-negative-restore", "click", restoreNegative);
   on("btn-ref-clear", "click", clearReference);
+  on("btn-image-mask-paint", "click", () => {
+    if (!refObjectUrl) return;
+    openMaskPainter({
+      imageUrl: refObjectUrl,
+      existingMaskUrl: currentImageMaskB64,
+      onApply: (maskDataUrl) => {
+        setImageMask(maskDataUrl);
+        setStatus("Máscara de inpaint aplicada");
+      },
+    });
+  });
+  on("btn-image-mask-clear", "click", () => {
+    setImageMask(null);
+    setStatus("Máscara quitada");
+  });
   on("size", "change", applySizeSelection);
   on("preprompt", "change", () => {
     refreshNegative().catch((error) => setStatus(error.message, true));

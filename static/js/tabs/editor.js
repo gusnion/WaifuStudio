@@ -28,6 +28,17 @@ import {
   getThumbsCapacity,
 } from "../dom.js";
 import { api, postJson, pollJob, enqueueJobs } from "../api.js";
+import { openMaskPainter } from "../components/mask_painter.js";
+
+let currentEditorMaskB64 = null;
+
+function setEditorMask(dataUrl) {
+  currentEditorMaskB64 = dataUrl || null;
+  const clearBtn = $("btn-editor-mask-clear");
+  const statusEl = $("editor-mask-status");
+  if (clearBtn) clearBtn.classList.toggle("hidden", !currentEditorMaskB64);
+  if (statusEl) statusEl.textContent = currentEditorMaskB64 ? "Máscara lista" : "";
+}
 import { openLightbox } from "../components/lightbox.js";
 import {
   setEditorCompareSlot2,
@@ -224,6 +235,13 @@ function updateEditorRefs() {
     item.append(img, remove);
     box.appendChild(item);
   });
+  const maskPaintBtn = $("btn-editor-mask-paint");
+  if (maskPaintBtn) {
+    maskPaintBtn.disabled = !state.editorRefs.length;
+  }
+  if (!state.editorRefs.length) {
+    setEditorMask(null);
+  }
   updateEditorPreview();
 }
 
@@ -1111,6 +1129,9 @@ async function generateEditor() {
   if (state.editorRefs.length) {
     payload.ref_images_b64 = state.editorRefs.map((ref) => ref.b64);
   }
+  if (currentEditorMaskB64) {
+    payload.mask_b64 = currentEditorMaskB64;
+  }
   if (editorSourceGenId) {
     payload.parent_gen_id = editorSourceGenId;
   }
@@ -1161,6 +1182,22 @@ function initEditorTab() {
     addEditorRefs(event.target.files).catch((error) =>
       setEditorStatus(error.message, true)
     );
+  });
+  on("btn-editor-mask-paint", "click", () => {
+    const firstRef = state.editorRefs[0];
+    if (!firstRef || !firstRef.url) return;
+    openMaskPainter({
+      imageUrl: firstRef.url,
+      existingMaskUrl: currentEditorMaskB64,
+      onApply: (maskDataUrl) => {
+        setEditorMask(maskDataUrl);
+        setEditorStatus("Máscara aplicada al editor");
+      },
+    });
+  });
+  on("btn-editor-mask-clear", "click", () => {
+    setEditorMask(null);
+    setEditorStatus("Máscara quitada");
   });
   on("btn-editor-generate", "click", generateEditor);
   on("editor-license-check", "change", () => {

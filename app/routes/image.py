@@ -23,6 +23,7 @@ from app.enhancer import apply_preprompt
 from app.formats import get_size
 from app.graphs import (
     DEFAULT_STRENGTH,
+    apply_inpaint_mask,
     apply_loras,
     patch_model,
     patch_params,
@@ -265,6 +266,8 @@ def run_generation(
             graph = to_img2img(
                 graph, job["ref_image"], job.get("strength", DEFAULT_STRENGTH)
             )
+            if job.get("mask_image"):
+                graph = apply_inpaint_mask(graph, job["mask_image"])
         engine = engine_factory()
         record["engine"] = engine
         tracker = ProgressTracker(
@@ -444,6 +447,17 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
         ref_image = _write_input_png(input_dir, raw, engine=eng)
     if ref_image is not None and strength is None:
         strength = DEFAULT_STRENGTH
+    mask_image = None
+    raw_mask_b64 = payload.get("mask_b64")
+    if ref_image is not None and raw_mask_b64:
+        if not isinstance(raw_mask_b64, str):
+            return JSONResponse(status_code=400, content={"error": "mask_b64 invalido"})
+        mask_raw = _decode_image_b64(raw_mask_b64, "mask_b64")
+        if width is not None and height is not None:
+            mask_raw = _fit_reference(mask_raw, width, height)
+        input_dir = cfg.comfy_input_dir
+        eng = getattr(request.app.state, "engine", None)
+        mask_image = _write_input_png(input_dir, mask_raw, engine=eng)
     raw_batch = payload.get("batch_size", 1)
     if raw_batch is None:
         raw_batch = 1
@@ -478,6 +492,7 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
             "params": item_params,
             "loras": loras,
             "ref_image": ref_image,
+            "mask_image": mask_image,
             "strength": strength,
         }
         _JOBS[gen_id] = {

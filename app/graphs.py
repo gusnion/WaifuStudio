@@ -18,6 +18,8 @@ KSAMPLER_CLASS = "KSampler"
 LATENT_CLASS = "EmptyLatentImage"
 IMG_REF_ID = "img_ref"
 IMG_ENC_ID = "img_enc"
+INPAINT_MASK_LOAD_ID = "inpaint_mask"
+INPAINT_SET_MASK_ID = "inpaint_latent_mask"
 DEFAULT_STRENGTH = 0.6
 LORA_CLASS = "LoraLoaderModelOnly"
 ANIMA_PATCH_CLASS = "WaifuAnimaPatch28to40"
@@ -283,6 +285,36 @@ def to_img2img(graph: dict, image_name: str, strength: float = DEFAULT_STRENGTH)
         inputs = _inputs_of(patched[node_id], KSAMPLER_CLASS, node_id)
         inputs["latent_image"] = [IMG_ENC_ID, 0]
         inputs["denoise"] = value
+    return patched
+
+
+def apply_inpaint_mask(graph: dict, mask_image: str) -> dict:
+    """Conecta LoadImageMask + SetLatentNoiseMask al KSampler/KSamplerAdvanced para Inpaint."""
+    if not isinstance(mask_image, str) or not mask_image.strip():
+        raise EngineError(f"mascara de inpaint invalida: {mask_image!r}")
+    ksamplers = _nodes_of(graph, KSAMPLER_CLASS) + _nodes_of(graph, "KSamplerAdvanced")
+    if not ksamplers:
+        raise EngineError("grafo sin KSampler: no se puede aplicar mascara de inpaint")
+    patched = copy.deepcopy(graph)
+    first_id, first_node = ksamplers[0]
+    first_inputs = _inputs_of(patched[first_id], first_node.get("class_type", KSAMPLER_CLASS), first_id)
+    latent_ref = first_inputs.get("latent_image")
+    if latent_ref is None:
+        raise EngineError("KSampler sin latent_image: no se puede aplicar mascara")
+
+    mask_load_id = INPAINT_MASK_LOAD_ID
+    set_mask_id = INPAINT_SET_MASK_ID
+    patched[mask_load_id] = {
+        "class_type": "LoadImageMask",
+        "inputs": {"image": mask_image.strip(), "channel": "red"},
+    }
+    patched[set_mask_id] = {
+        "class_type": "SetLatentNoiseMask",
+        "inputs": {"samples": latent_ref, "mask": [mask_load_id, 0]},
+    }
+    for node_id, node in ksamplers:
+        inputs = _inputs_of(patched[node_id], node.get("class_type", KSAMPLER_CLASS), node_id)
+        inputs["latent_image"] = [set_mask_id, 0]
     return patched
 
 

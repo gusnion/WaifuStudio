@@ -273,6 +273,11 @@
                     <img id="ref-thumb" alt="Referencia seleccionada">
                     <button id="btn-ref-clear" type="button">Quitar</button>
                   </div>
+                  <div class="enhance-row mask-controls-row">
+                    <button id="btn-image-mask-paint" type="button" disabled>Pintar máscara</button>
+                    <button id="btn-image-mask-clear" type="button" class="hidden">Quitar</button>
+                    <span id="image-mask-status" class="field-hint"></span>
+                  </div>
                   <div class="enhance-row">
                     <button id="btn-describe-ref" type="button">Describir imagen</button>
                     <input id="describe-file" type="file" accept="image/*" class="hidden">
@@ -796,6 +801,11 @@
             <input id="editor-refs" type="file" accept="image/*" multiple>
           </label>
           <div id="editor-refs-preview" class="editor-refs"></div>
+          <div class="enhance-row mask-controls-row">
+            <button id="btn-editor-mask-paint" type="button" disabled>Pintar máscara</button>
+            <button id="btn-editor-mask-clear" type="button" class="hidden">Quitar</button>
+            <span id="editor-mask-status" class="field-hint"></span>
+          </div>
           <p id="editor-refs-hint" class="field-hint">Referencias (hasta 10): en «Generar» guían estilo/composición; clic en la galería de abajo para añadirlas.</p>
           <div id="editor-multiview-field" class="field hidden">
             <span>Vistas (misma referencia y seed)</span>
@@ -2764,6 +2774,39 @@
 
         <div id="hub-results" class="hub-results"></div>
         <div id="hub-jobs" class="hub-jobs"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="mask-painter-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="mask-painter-title">
+    <div class="modal-box mask-painter-modal-box">
+      <div class="modal-header">
+        <h2 id="mask-painter-title">Pincel de máscara (Inpaint)</h2>
+        <button id="btn-mask-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body v3-modal-body">
+        <div class="mask-painter-toolbar">
+          <div class="mask-painter-tools">
+            <button id="btn-mask-brush" type="button" class="primary">Pincel</button>
+            <button id="btn-mask-eraser" type="button">Goma</button>
+          </div>
+          <label class="mask-painter-size">
+            <span>Tamaño <output id="mask-size-value">32</output>px</span>
+            <input id="mask-size-slider" type="range" min="8" max="120" step="2" value="32">
+          </label>
+          <div class="mask-painter-actions">
+            <button id="btn-mask-undo" type="button" disabled>Deshacer</button>
+            <button id="btn-mask-clear" type="button">Limpiar</button>
+          </div>
+        </div>
+        <div class="mask-painter-stage">
+          <canvas id="mask-bg-canvas"></canvas>
+          <canvas id="mask-draw-canvas"></canvas>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-mask-cancel" type="button">Cancelar</button>
+        <button id="btn-mask-apply" type="button" class="primary">Aplicar máscara</button>
       </div>
     </div>
   </div>
