@@ -396,6 +396,25 @@ def detect_local_ram_gb() -> float | None:
 VALID_LLM_TARGETS = ("local", "gcp", "external")
 
 
+class _StripAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Elimina el header Authorization al redirigir a otro host (p. ej. CDN R2/S3 de Civitai/HF)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is None:
+            return None
+        old_host = urllib.parse.urlparse(req.full_url).netloc.lower()
+        new_host = urllib.parse.urlparse(newurl).netloc.lower()
+        if old_host != new_host:
+            for key in list(new_req.headers.keys()):
+                if key.lower() == "authorization":
+                    del new_req.headers[key]
+            for key in list(new_req.unredirected_hdrs.keys()):
+                if key.lower() == "authorization":
+                    del new_req.unredirected_hdrs[key]
+        return new_req
+
+
 class ModelHub:
     """Gestor de tokens locales, busqueda HF/Civitai y descargas 1-clic (Local o GCP)."""
 
@@ -758,7 +777,8 @@ class ModelHub:
         elif "civitai.com" in url and tokens["civitai_api_key"]:
             req.add_header("Authorization", f"Bearer {tokens['civitai_api_key']}")
         tmp = dest.with_suffix(dest.suffix + ".part")
-        with urllib.request.urlopen(req, timeout=300) as resp, tmp.open("wb") as handle:
+        opener = urllib.request.build_opener(_StripAuthRedirectHandler)
+        with opener.open(req, timeout=300) as resp, tmp.open("wb") as handle:
             total = int(resp.headers.get("Content-Length") or 0)
             done = 0
             if progress_cb is not None:
