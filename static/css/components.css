@@ -4174,6 +4174,47 @@ html[data-theme="light"] .waifu-tour-card {
   touch-action: none;
 }
 
+/* Modal de Actualización con Drag & Drop */
+.update-modal-box {
+  max-width: 560px;
+  width: 94vw;
+}
+.update-zip-dropzone {
+  padding: 1.15rem 1rem;
+  border-radius: 10px;
+  border: 2px dashed var(--border);
+  background: var(--panel);
+  text-align: center;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+.update-zip-dropzone:hover,
+.update-zip-dropzone:focus-visible,
+.update-zip-dropzone.is-dragover {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  outline: none;
+}
+.update-zip-prompt {
+  margin: 0;
+  font-size: 0.84rem;
+  color: var(--text);
+}
+.update-zip-prompt code {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 0.05rem 0.35rem;
+  color: var(--text);
+}
+#update-modal-feedback.is-error {
+  color: var(--error);
+}
+
 /* Topbar compact 3-button menu */
 .topbar-nowrap { white-space: nowrap; flex-shrink: 0; }
 .topbar-more-wrap { position: relative; }

@@ -2811,6 +2811,39 @@
     </div>
   </div>
 
+  <div id="update-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="update-modal-title">
+    <div class="modal-box update-modal-box">
+      <div class="modal-header">
+        <h2 id="update-modal-title">Actualizar WaifuStudio</h2>
+        <button id="btn-update-modal-close" class="modal-close" type="button" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-body v3-modal-body">
+        <div class="v3-step-card">
+          <div class="v3-step-title">1. ACTUALIZACIÓN DESDE GITHUB</div>
+          <p id="update-check-summary" class="hint">Comprobando versión...</p>
+          <div class="cloud-actions-row">
+            <button id="btn-update-recheck" type="button">Comprobar ahora</button>
+            <button id="btn-update-apply-git" type="button" class="primary hidden">Actualizar ahora</button>
+          </div>
+        </div>
+
+        <div class="v3-step-card">
+          <div class="v3-step-title">2. ACTUALIZAR DESDE ARCHIVO ZIP (EARLY ACCESS / WSEA)</div>
+          <div id="update-zip-dropzone" class="update-zip-dropzone" role="button" tabindex="0" aria-label="Arrastra aquí tu archivo ZIP o haz clic para seleccionarlo">
+            <input id="update-zip-file" type="file" accept=".zip,application/zip" hidden>
+            <p class="update-zip-prompt">Arrastra aquí tu archivo <code>WSEA3.2.zip</code> o haz clic para seleccionarlo</p>
+            <span id="update-zip-name" class="hint">Ningún archivo seleccionado</span>
+          </div>
+          <div class="cloud-actions-row">
+            <button id="btn-update-apply-zip" type="button" class="primary" disabled>Aplicar ZIP (con respaldo automático)</button>
+          </div>
+        </div>
+
+        <div id="update-modal-feedback" class="hint v3-feedback" role="status" aria-live="polite"></div>
+      </div>
+    </div>
+  </div>
+
   <div id="lightbox" class="lightbox hidden">
     <button id="btn-lightbox-close" class="lightbox-close" type="button" aria-label="Cerrar">×</button>
     <img id="lightbox-img" alt="" draggable="false">

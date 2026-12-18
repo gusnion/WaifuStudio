@@ -91,11 +91,13 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
 ---
 
 ## Estrategia Early Access (`WSEA` — Pendiente de configurar por el usuario)
-- **Flujo acordado (sin OAuth de Patreon)**:
+- **Flujo acordado (sin OAuth de Patreon — `[DECISIÓN: ZIP por Drive + chat Patreon]`):**
   1. Crear repositorio privado hermano `gusnion/WaifuStudio-EA` en GitHub y añadirlo como remoto `ea` en local (`git remote add ea git@github-gusnion:gusnion/WaifuStudio-EA.git`).
   2. Trabajar en la rama **`WSEA`** las features beta/experimentales antes de fusionarlas a `main` público (2–4 semanas después).
-  3. Distribuir builds Early Access generando el ZIP limpio (`git archive --format=zip -o WaifuStudio-WSEA-X.Y.zip WSEA`) y subiéndolo como adjunto exclusivo en Posts del **Tier 2 (Laboratorio Secreto)** en Patreon (acceso gestionado automáticamente por Patreon).
-  4. Opcional para **Tier 3 (Silla Gamer)**: invitación directa por usuario GitHub al repo privado `WaifuStudio-EA`.
+  3. **Distribución elegida:** empaquetar ZIP limpio (`git archive --format=zip -o WSEAX.Y.zip WSEA`, sin `data/`, `.venv*/`, `ComfyUI/`, `models/`), subirlo a Google Drive y compartir el enlace en los chats de grupo de Patreon (Tier 2+).
+     - **Automatización de release (para v3.2+):** al cerrar una versión de lanzamiento, un script/flujo genera automáticamente el ZIP limpio (`WSEA3.2.zip`), lo sube a la carpeta configurada en Google Drive (p. ej. vía `rclone` o CLI de Drive) y devuelve el enlace listo para copiar y publicar en Patreon.
+  4. **Integración en UI (pendiente en Idea 4):** añadir soporte de **archivo ZIP local** en el actualizador de WaifuStudio para que el mecenas descargue `WSEA3.2.zip` de Drive, lo seleccione/arrastre en la app y se actualice sin perder su `data/`, `models/` ni `.venv`. *(Nota: evitar descarga directa por URL de Drive desde la app porque Drive interpone pantalla HTML de confirmación).*
+  5. Opcional para **Tier 3 (Silla Gamer)**: invitación directa por usuario GitHub al repo privado `WaifuStudio-EA`.
 - **Evaluación de llave SSH compartida para modo Early Access en la UI:**
   - **Viabilidad técnica:** Posible mediante Deploy Key (solo lectura) en `WaifuStudio-EA` + `GIT_SSH_COMMAND` en `app/updater.py`, pero **no recomendada** como llave única compartida:
     1. Si un mecenas filtra la llave o cancela Patreon, revocarla rompe el acceso a todos los demás.
@@ -119,3 +121,9 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
 - **Descartado explícitamente de la app base (`[RECHAZADA / DESCARTADA]`):**
   - `[DESCARTADA]` Perfiles de generación guardados (ese valor vive en los **Packs Curados** de presets de Patreon).
   - `[DESCARTADA]` Empaquetado nativo Tauri.
+
+---
+
+## Cierre de tarea `WSEA` — Actualizador ZIP & Release Drive `[COMPLETADA]`
+- **Modal de actualización (`#update-modal`)**: implementado con comprobación de GitHub (`GET /api/update/check` / `POST /api/update/apply`) y zona **drag & drop** de ZIPs locales (`POST /api/update/apply_zip`) preservando `data/`, `ComfyUI/`, `.venv*` y `tools/` con backup automático previo.
+- **Script de release (`scripts/release_wsea.sh`)**: empaqueta `dist/WSEA<version>.zip` con `git archive`, calcula SHA-256, sube a Google Drive vía `rclone` (`gdrive:WaifuStudio-WSEA`) y genera el bloque listo para Patreon.

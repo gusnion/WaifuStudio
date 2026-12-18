@@ -232,7 +232,7 @@ function initMoreMenu() {
     btn.setAttribute("aria-expanded", isHidden ? "false" : "true");
   });
 
-  menu.querySelectorAll("#tab-addons, #tab-guide, #btn-replay-tour, #btn-social, #btn-universal-reload").forEach((item) => {
+  menu.querySelectorAll("#tab-addons, #btn-check-update, #tab-guide, #btn-replay-tour, #btn-social, #btn-universal-reload").forEach((item) => {
     item.addEventListener("click", () => close());
   });
 
@@ -246,80 +246,184 @@ function initMoreMenu() {
 }
 
 function initUpdateChecker() {
-  const btn = $("btn-check-update");
-  const statusEl = $("update-menu-status");
-  if (!btn || btn.dataset.updateBound === "1") return;
-  btn.dataset.updateBound = "1";
+  const openBtn = $("btn-check-update");
+  const modal = $("update-modal");
+  const closeBtn = $("btn-update-modal-close");
+  const summaryEl = $("update-check-summary");
+  const recheckBtn = $("btn-update-recheck");
+  const applyGitBtn = $("btn-update-apply-git");
+  const dropzone = $("update-zip-dropzone");
+  const fileInput = $("update-zip-file");
+  const zipNameEl = $("update-zip-name");
+  const applyZipBtn = $("btn-update-apply-zip");
+  const feedbackEl = $("update-modal-feedback");
+  if (!openBtn || !modal || openBtn.dataset.updateBound === "1") return;
+  openBtn.dataset.updateBound = "1";
 
-  let stage = "idle";
   let pendingZipUrl = "";
+  let selectedZipFile = null;
+  let busy = false;
 
-  const setUpdateStatus = (text, isError = false) => {
-    if (!statusEl) return;
-    statusEl.textContent = text || "";
-    statusEl.classList.toggle("hidden", !text);
-    statusEl.classList.toggle("is-error", Boolean(isError));
+  const setFeedback = (text, isError = false) => {
+    if (!feedbackEl) return;
+    feedbackEl.textContent = text || "";
+    feedbackEl.classList.toggle("is-error", Boolean(isError));
   };
 
-  btn.addEventListener("click", async (e) => {
-    e.stopPropagation();
-    if (stage === "updating") return;
-
-    if (stage === "available") {
-      stage = "updating";
-      btn.disabled = true;
-      btn.textContent = "Actualizando…";
-      setUpdateStatus("Creando respaldo de data/ y descargando…");
-      try {
-        const res = await fetch("/api/update/apply", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ zipball_url: pendingZipUrl }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          stage = "available";
-          btn.disabled = false;
-          btn.textContent = "Reintentar actualización";
-          setUpdateStatus(data.error || "No se pudo aplicar la actualización", true);
-          return;
-        }
-        stage = "done";
-        btn.disabled = false;
-        btn.textContent = "Actualización aplicada ✓";
-        setUpdateStatus(data.message || "Actualización lista. Reinicia WaifuStudio para aplicar.");
-      } catch (err) {
-        stage = "available";
-        btn.disabled = false;
-        btn.textContent = "Reintentar actualización";
-        setUpdateStatus(err?.message || "Error de red al actualizar", true);
-      }
+  const setSelectedZip = (file) => {
+    if (!file) {
+      selectedZipFile = null;
+      if (zipNameEl) zipNameEl.textContent = "Ningún archivo seleccionado";
+      if (applyZipBtn) applyZipBtn.disabled = true;
       return;
     }
+    if (!String(file.name || "").toLowerCase().endsWith(".zip")) {
+      setFeedback("Selecciona un archivo con extensión .zip", true);
+      return;
+    }
+    selectedZipFile = file;
+    const sizeLabel = file.size >= 1024 * 1024
+      ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+      : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+    if (zipNameEl) zipNameEl.textContent = `${file.name} (${sizeLabel})`;
+    if (applyZipBtn) applyZipBtn.disabled = false;
+    setFeedback("");
+  };
 
-    btn.disabled = true;
-    setUpdateStatus("Comprobando versión en GitHub…");
+  const runCheck = async () => {
+    if (summaryEl) summaryEl.textContent = "Comprobando versión en GitHub…";
+    if (recheckBtn) recheckBtn.disabled = true;
+    if (applyGitBtn) applyGitBtn.classList.add("hidden");
     try {
       const res = await fetch("/api/update/check", { cache: "no-store" });
       const data = await res.json().catch(() => ({}));
-      btn.disabled = false;
       if (!res.ok || !data.ok) {
-        setUpdateStatus(data.error || "No se pudo comprobar actualizaciones", true);
+        if (summaryEl) summaryEl.textContent = data.error || "No se pudo comprobar actualizaciones en GitHub.";
         return;
       }
+      pendingZipUrl = data.zipball_url || "";
       if (data.update_available) {
-        stage = "available";
-        pendingZipUrl = data.zipball_url || "";
-        btn.textContent = `Instalar actualización (${data.latest})`;
-        setUpdateStatus(`Nueva versión ${data.latest} disponible (actual: v${data.current}). Clic para instalar con respaldo automático.`);
+        if (summaryEl) {
+          summaryEl.textContent = `Nueva versión disponible: ${data.latest} (actual: v${data.current} · modo ${data.install_kind}).`;
+        }
+        if (applyGitBtn) applyGitBtn.classList.remove("hidden");
       } else {
-        stage = "idle";
-        btn.textContent = "Buscar actualizaciones";
-        setUpdateStatus(`Al día (v${data.current})`);
+        if (summaryEl) {
+          summaryEl.textContent = `Estás al día: v${data.current} (última en GitHub: ${data.latest} · modo ${data.install_kind}).`;
+        }
       }
     } catch (err) {
-      btn.disabled = false;
-      setUpdateStatus(err?.message || "Error comprobando actualizaciones", true);
+      if (summaryEl) summaryEl.textContent = err?.message || "Error comprobando actualizaciones.";
+    } finally {
+      if (recheckBtn) recheckBtn.disabled = false;
+    }
+  };
+
+  const closeModal = () => {
+    modal.classList.add("hidden");
+  };
+
+  openBtn.addEventListener("click", () => {
+    modal.classList.remove("hidden");
+    setFeedback("");
+    runCheck();
+  });
+
+  closeBtn?.addEventListener("click", closeModal);
+  modal.addEventListener("click", (e) => {
+    if (e.target === modal) closeModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.classList.contains("hidden")) closeModal();
+  });
+
+  recheckBtn?.addEventListener("click", () => {
+    setFeedback("");
+    runCheck();
+  });
+
+  applyGitBtn?.addEventListener("click", async () => {
+    if (busy) return;
+    busy = true;
+    applyGitBtn.disabled = true;
+    setFeedback("Creando respaldo de data/ y descargando actualización…");
+    try {
+      const res = await fetch("/api/update/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ zipball_url: pendingZipUrl }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setFeedback(data.error || "No se pudo aplicar la actualización.", true);
+        return;
+      }
+      setFeedback(`${data.message || "Actualización aplicada."} Respaldo: ${data.backup_dir || "data/backups/"}. Reinicia WaifuStudio para aplicar los cambios.`);
+    } catch (err) {
+      setFeedback(err?.message || "Error de red al actualizar.", true);
+    } finally {
+      busy = false;
+      applyGitBtn.disabled = false;
+    }
+  });
+
+  if (dropzone && fileInput) {
+    dropzone.addEventListener("click", () => fileInput.click());
+    dropzone.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    fileInput.addEventListener("change", () => {
+      setSelectedZip(fileInput.files?.[0] || null);
+    });
+    dropzone.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("is-dragover");
+    });
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("is-dragover");
+    });
+    dropzone.addEventListener("dragleave", (e) => {
+      if (!dropzone.contains(e.relatedTarget)) {
+        dropzone.classList.remove("is-dragover");
+      }
+    });
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("is-dragover");
+      const dropped = e.dataTransfer?.files?.[0] || null;
+      if (dropped) setSelectedZip(dropped);
+    });
+  }
+
+  applyZipBtn?.addEventListener("click", async () => {
+    if (busy || !selectedZipFile) return;
+    busy = true;
+    applyZipBtn.disabled = true;
+    setFeedback("Creando respaldo de data/ y extrayendo ZIP…");
+    try {
+      const res = await fetch("/api/update/apply_zip", {
+        method: "POST",
+        headers: { "Content-Type": "application/zip" },
+        body: selectedZipFile,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        setFeedback(data.error || "No se pudo aplicar el ZIP.", true);
+        applyZipBtn.disabled = false;
+        return;
+      }
+      if (fileInput) fileInput.value = "";
+      setSelectedZip(null);
+      setFeedback(`Actualización ZIP aplicada (${data.files_updated ?? 0} archivos). Respaldo: ${data.backup_dir || "data/backups/"}. Reinicia WaifuStudio para aplicar los cambios.`);
+    } catch (err) {
+      setFeedback(err?.message || "Error subiendo el archivo ZIP.", true);
+      applyZipBtn.disabled = false;
+    } finally {
+      busy = false;
     }
   });
 }
