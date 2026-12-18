@@ -25,6 +25,19 @@ SUPPORTED_CIVITAI_BASES = (
     "Wan Video",
 )
 
+ANIMA_COMPANION_FILES: list[dict[str, str]] = [
+    {
+        "filename": "qwen_3_06b_base.safetensors",
+        "subdir": "text_encoders",
+        "url": "https://huggingface.co/circlestone-labs/Anima/resolve/f973fc41ec7545364ac9776c2440285f43ff2a30/split_files/text_encoders/qwen_3_06b_base.safetensors",
+    },
+    {
+        "filename": "qwen_image_vae.safetensors",
+        "subdir": "vae",
+        "url": "https://huggingface.co/circlestone-labs/Anima/resolve/f973fc41ec7545364ac9776c2440285f43ff2a30/split_files/vae/qwen_image_vae.safetensors",
+    },
+]
+
 FEATURED_PACKS: list[dict[str, Any]] = [
     {
         "id": "animagine-xl-4.0",
@@ -631,6 +644,35 @@ class ModelHub:
             })
         return out
 
+    def expand_with_dependencies(
+        self,
+        files: list[dict[str, str]],
+        *,
+        target: str = "local",
+        label: str = "",
+    ) -> list[dict[str, str]]:
+        """Añade dependencias obligatorias faltantes (p. ej. TE + VAE para modelos Anima)."""
+        expanded = list(files)
+        existing_names = {Path(str(it.get("filename") or "")).name.lower() for it in expanded}
+        needs_anima = any(
+            str(it.get("subdir") or "").strip().strip("/\\") == "diffusion_models"
+            and (
+                "anima" in Path(str(it.get("filename") or "")).name.lower()
+                or "anima" in (label or "").lower()
+            )
+            for it in expanded
+        )
+        if needs_anima:
+            for dep in ANIMA_COMPANION_FILES:
+                dep_name = dep["filename"]
+                if dep_name.lower() in existing_names:
+                    continue
+                if target != "gcp" and self.is_file_installed(dep["subdir"], dep_name):
+                    continue
+                expanded.append(dict(dep))
+                existing_names.add(dep_name.lower())
+        return expanded
+
     def start_install(
         self,
         *,
@@ -641,6 +683,7 @@ class ModelHub:
     ) -> dict[str, Any]:
         if not files:
             raise ValueError("Lista de archivos vacia")
+        files = self.expand_with_dependencies(files, target=target, label=label)
         job_id = uuid.uuid4().hex[:12]
         rec: dict[str, Any] = {
             "id": job_id,

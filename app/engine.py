@@ -423,6 +423,41 @@ class ComfyEngine:
             return None
 
     @staticmethod
+    def _format_prompt_validation_error(data: dict) -> str | None:
+        node_errors = data.get("node_errors")
+        if not isinstance(node_errors, dict):
+            return None
+        watched_fields = ("vae_name", "clip_name", "unet_name", "ckpt_name", "lora_name")
+        anima_deps = {"qwen_image_vae.safetensors", "qwen_3_06b_base.safetensors"}
+        for node_info in node_errors.values():
+            if not isinstance(node_info, dict):
+                continue
+            for err in node_info.get("errors") or []:
+                if not isinstance(err, dict) or err.get("type") != "value_not_in_list":
+                    continue
+                details = str(err.get("details") or "")
+                for field in watched_fields:
+                    if not details.startswith(f"{field}:"):
+                        continue
+                    missing = ""
+                    if "'" in details:
+                        parts = details.split("'")
+                        if len(parts) >= 2:
+                            missing = parts[1].strip()
+                    if missing in anima_deps:
+                        return (
+                            f"Falta el archivo base de Anima ('{missing}'). "
+                            "Ábrelo en Modelos → Destacados (Anima Base) o reinstala el modelo "
+                            "desde el Model Hub para descargarlo automáticamente."
+                        )
+                    if missing:
+                        return (
+                            f"Falta el archivo de modelo '{missing}' en ComfyUI. "
+                            "Descárgalo desde Modelos o verifica que esté en la carpeta correcta."
+                        )
+        return None
+
+    @staticmethod
     def _error_detail(raw: bytes) -> str:
         text = raw[:300].decode("utf-8", "replace")
         try:
@@ -430,6 +465,9 @@ class ComfyEngine:
         except ValueError:
             return text
         if isinstance(data, dict):
+            friendly = ComfyEngine._format_prompt_validation_error(data)
+            if friendly:
+                return friendly
             parts = []
             if data.get("error"):
                 parts.append(f"error={data['error']}")

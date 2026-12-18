@@ -292,6 +292,60 @@ class ModelHubTests(unittest.TestCase):
         self.assertTrue(any("qwen-image" in u for u in captured_urls))
         self.assertTrue(any("minimax-h3" in u for u in captured_urls))
 
+    def test_anima_auto_dependencies_and_friendly_engine_error(self) -> None:
+        from app.engine import ComfyEngine
+
+        hub = ModelHub(self.cfg.data_dir, self.cfg.comfy_models_dir)
+        base_file = [
+            {
+                "filename": "Anima-Gem-2.9B-v1.1.safetensors",
+                "subdir": "diffusion_models",
+                "url": "https://civitai.com/api/download/models/3522105",
+            }
+        ]
+        # Sin dependencias en disco: añade TE + VAE automaticamente
+        expanded = hub.expand_with_dependencies(base_file, target="local")
+        names = [f["filename"] for f in expanded]
+        self.assertEqual(
+            names,
+            [
+                "Anima-Gem-2.9B-v1.1.safetensors",
+                "qwen_3_06b_base.safetensors",
+                "qwen_image_vae.safetensors",
+            ],
+        )
+
+        # Si el VAE ya esta instalado, solo añade el TE faltante
+        vae = self.cfg.comfy_models_dir / "vae" / "qwen_image_vae.safetensors"
+        vae.parent.mkdir(parents=True, exist_ok=True)
+        vae.write_bytes(b"vae")
+        expanded2 = hub.expand_with_dependencies(base_file, target="local")
+        self.assertEqual(
+            [f["filename"] for f in expanded2],
+            ["Anima-Gem-2.9B-v1.1.safetensors", "qwen_3_06b_base.safetensors"],
+        )
+
+        # Mensaje humano en ComfyEngine cuando falta qwen_image_vae.safetensors
+        raw_err = json.dumps(
+            {
+                "error": {"type": "prompt_outputs_failed_validation"},
+                "node_errors": {
+                    "3": {
+                        "errors": [
+                            {
+                                "type": "value_not_in_list",
+                                "message": "Value not in list",
+                                "details": "vae_name: 'qwen_image_vae.safetensors' not in ['wan_2.1_vae.safetensors']",
+                            }
+                        ]
+                    }
+                },
+            }
+        ).encode("utf-8")
+        msg = ComfyEngine._error_detail(raw_err)
+        self.assertIn("qwen_image_vae.safetensors", msg)
+        self.assertIn("Anima", msg)
+
 
 if __name__ == "__main__":
     unittest.main()
