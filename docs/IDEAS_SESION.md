@@ -4,16 +4,16 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
 
 ---
 
-## Idea 1: Compatibilidad de WaifuStudio con macOS
+## Idea 1: Compatibilidad de WaifuStudio con macOS `[COMPLETADA]`
 - **Planteamiento:** Hacer viable WaifuStudio en macOS (actualmente soporta Windows y Linux).
 - **Viabilidad:**
   - **Modo Webapp local + Runpod (Cloud GPU):** **Muy viable.** El runtime de la webapp (`requirements.txt`: FastAPI, Uvicorn, Jinja2, aiohttp, Pillow) es Python puro. `start.sh` ya funciona en bash. Solo requiere adaptar `install.sh` para detectar `Darwin` (omitir `systemd --user` y `.desktop`, usar `brew install ffmpeg`, y usar binario macOS de `llama-server` si se usa LLM/Visión local).
   - **Modo Engine local (Apple Silicon MPS sin Runpod):** **Limitado / no recomendado para todo el stack.** `install/install.ps1` y `manifest.nodes.json` dependen de CUDA 13.0 (`cu130`), `triton_windows` y `sageattention`, que no existen en macOS. Vídeo (Wan 2.2), Editor (Qwen-Image 2.1) y Kohya LoRA tendrían fuertes limitaciones o fallos en MPS.
-- **Estado:** Pendiente de decidir si se añade soporte oficial macOS para modo Cloud/Runpod.
+- **Estado:** **COMPLETADA** (modo Webapp local + GPU Nube). `install.sh` detecta `Darwin`, crea `.venv-macos` y `~/Applications/WaifuStudio.app`; `start.sh`, `update.sh`, `start_engine.sh` y `open_webapp.sh` ya soportan macOS; documentado en `docs/macos.md`. *(El modo engine local MPS queda descartado para todo el stack por dependencias CUDA).*
 
 ---
 
-## Idea 2: Pestaña con consola integrada para correr agentes CLI (`opencode`, `agy.exe`, etc.) dentro de WaifuStudio
+## Idea 2: Pestaña con consola integrada para correr agentes CLI (`opencode`, `agy.exe`, etc.) dentro de WaifuStudio `[PENDIENTE / WSEA]`
 - **Planteamiento:** Añadir una pestaña con terminal dentro de la UI de WaifuStudio para lanzar agentes de terminal (`opencode`, `agy.exe`, etc.) ya ubicados en el directorio de `WAIFU` y con acceso a `SKILL.md` / API HTTP (`http://127.0.0.1:8765`) para generar imágenes, vídeos, etc. directamente.
 - **Viabilidad técnica:** **Viable.**
   - Frontend: `xterm.js` (Vanilla JS, sin bundler necesario usando ES module / build estático).
@@ -51,7 +51,7 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
 
 ---
 
-## Idea 3: Agente local en el PC del usuario (ej. modelo ~35B como Qwen 35B)
+## Idea 3: Agente local en el PC del usuario (ej. modelo ~35B como Qwen 35B) `[PENDIENTE / WSEA - OPCIONAL]`
 - **Planteamiento:** Correr un LLM local grande (~35B) en el mismo PC para que actúe como agente dentro de WaifuStudio sin depender de APIs/suscripciones externas.
 - **Evaluación técnica:**
   - **Saturación de RAM y velocidad (en PC estándar 16–32 GB RAM + GPU 8–12 GB VRAM):**
@@ -70,7 +70,7 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
 
 ---
 
-## Idea 4: Actualizador de WaifuStudio (estado actual y mejoras a evaluar)
+## Idea 4: Actualizador de WaifuStudio `[PARCIAL: UI+Git+ZIP remoto COMPLETADA | ZIP local/Beta PENDIENTE]`
 - **Estado actual detectado:**
   - Windows (`update.bat` → `install/update.ps1`): solo funciona en instalaciones Git (`git pull --ff-only`), hace backup de `data/` y `ComfyUI/user/`, pero **no actualiza instalaciones ZIP**.
   - Linux (`update.sh --pull`): hace `git pull`, sincroniza `requirements.txt` y reinicia `systemd`, pero **sin backup previo** ni soporte ZIP.
@@ -79,7 +79,14 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
   - ¿Permitir actualizar desde la propia UI web (aviso de nueva versión + botón)?
   - ¿Soportar actualización automática para usuarios que descargaron ZIP (descarga de release + migración automática de `data/`, `ComfyUI/user/` y `ComfyUI/models/`)?
   - ¿Unificar comportamiento de backup entre Windows, Linux y macOS?
-- **Estado:** Pendiente de detallar la idea concreta del usuario. *(Implementado en v3.0.1: botón `Buscar actualizaciones` en el menú `☰` con backup automático y soporte Git/ZIP, más soporte macOS Cloud).*
+- **Estado:** Pendiente de detallar la idea concreta del usuario. *(Implementado en v3.0.1: botón `Buscar actualizaciones` en el menú `☰` con backup automático y soporte Git/ZIP remoto `zipball_url` en `app/updater.py`, más soporte macOS Cloud).*
+- **Ampliación propuesta (Patreon / ZIP-Beta `WSEA`):**
+  - Permitir 3 fuentes en el actualizador de la UI:
+    1. **Repo Git** (`git pull`, ya soportado en `app/updater.py`).
+    2. **Release pública (ZIP remoto)** (ya soportado vía `zipball_url`).
+    3. **Archivo ZIP local / Beta Early Access (`WSEA`):** subir o arrastrar el `.zip` descargado desde Patreon (`WaifuStudio-WSEA-X.Y.zip`) desde la UI web.
+  - **Ventaja para Patreons:** evita que tengan que descomprimir en otra carpeta y copiar `data/`, `ComfyUI/models/`, `ComfyUI/user/` y `.venv` a mano.
+  - **Requisitos técnicos/seguridad:** validar integridad y estructura del ZIP (protección contra *path traversal*, nunca sobrescribir `data/`, `ComfyUI/`, `.venv*/`, `models/`), sincronizar `requirements.txt` si cambió, y conservar backup etiquetado por si el usuario hace *rollback* de `WSEA` a `main` (cuidando compatibilidad de esquema en `data/waifu.db`).
 
 ---
 
@@ -89,6 +96,14 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
   2. Trabajar en la rama **`WSEA`** las features beta/experimentales antes de fusionarlas a `main` público (2–4 semanas después).
   3. Distribuir builds Early Access generando el ZIP limpio (`git archive --format=zip -o WaifuStudio-WSEA-X.Y.zip WSEA`) y subiéndolo como adjunto exclusivo en Posts del **Tier 2 (Laboratorio Secreto)** en Patreon (acceso gestionado automáticamente por Patreon).
   4. Opcional para **Tier 3 (Silla Gamer)**: invitación directa por usuario GitHub al repo privado `WaifuStudio-EA`.
+- **Evaluación de llave SSH compartida para modo Early Access en la UI:**
+  - **Viabilidad técnica:** Posible mediante Deploy Key (solo lectura) en `WaifuStudio-EA` + `GIT_SSH_COMMAND` en `app/updater.py`, pero **no recomendada** como llave única compartida:
+    1. Si un mecenas filtra la llave o cancela Patreon, revocarla rompe el acceso a todos los demás.
+    2. Requiere `git` + `ssh` instalados (falla en usuarios de ZIP sin Git en Windows).
+    3. Riesgo de bloqueo en GitHub por tráfico de múltiples IPs con una misma Deploy Key.
+  - **Alternativas recomendadas:**
+    - **Corto plazo (cero fricción):** subir `WaifuStudio-WSEA-X.Y.zip` en Patreon Tier 2 y añadir carga de **ZIP local** en el actualizador de la UI.
+    - **1-clic automático sin llave compartida:** invitación individual GitHub (Tier 3) o un Worker/endpoint que valide membresía Patreon / token individual y sirva URL firmada temporal del ZIP `WSEA`.
 - **Features reservadas para `WSEA` (no trabajar hasta que el usuario cree el repo privado)**:
   - **Idea 2 / 2b**: Pestaña con terminal PTY integrada (`xterm.js` + auto-detección de `opencode`, `claude`, `codex`, `gemini`, `agy` en `127.0.0.1`).
   - **Idea 3**: Soporte avanzado para LLMs agentes grandes (30B–35B MoE o remotos en RunPod/Ollama).
@@ -96,11 +111,11 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
 
 ---
 
-## Hoja de Ruta `v3.2` (Aprobado para base; sin perfiles ni Tauri)
-- **Incluido**:
-  1. **Lectura de metadatos `ModelSpec` en `.safetensors`**: extraer autor, título, licencia y resolución nativa desde la cabecera del archivo al escanear modelos/LoRAs locales.
-  2. **Preview visual latente en vivo**: mostrar el progreso visual paso a paso mientras ComfyUI muestrea (frames binarios del WebSocket `/ws` → `GET /api/jobs/{job_id}/preview`).
-  3. **Pincel interactivo de máscara (en evaluación)**: `<canvas>` HTML5 nativo (sin librerías) para Editor (Qwen-Image 2.1) e Inpaint en Imagen (`SetLatentNoiseMask`).
-- **Descartado explícitamente de la app base**:
-  - Perfiles de generación guardados (ese valor vive en los **Packs Curados** de presets de Patreon).
-  - Empaquetado nativo Tauri.
+## Hoja de Ruta `v3.2` `[COMPLETADA]`
+- **Incluido (`[COMPLETADA]`):**
+  1. `[COMPLETADA]` **Lectura de metadatos `ModelSpec` en `.safetensors`**: implementado en `app/routes/models.py`, `app/loras.py`, `app/registry.py` y `static/js/components/loras.js`.
+  2. `[COMPLETADA]` **Preview visual latente en vivo**: implementado en `app/progress.py` y `static/js/tabs/image.js` (`/api/jobs/{job_id}/preview`).
+  3. `[COMPLETADA]` **Pincel interactivo de máscara**: implementado en `<canvas>` HTML5 nativo (`static/js/components/mask_painter.js`, `static/css/components.css`).
+- **Descartado explícitamente de la app base (`[RECHAZADA / DESCARTADA]`):**
+  - `[DESCARTADA]` Perfiles de generación guardados (ese valor vive en los **Packs Curados** de presets de Patreon).
+  - `[DESCARTADA]` Empaquetado nativo Tauri.

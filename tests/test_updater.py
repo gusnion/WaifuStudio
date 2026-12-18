@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 from app.config import EngineConfig
 from app.server import create_app
-from app.updater import apply_update, backup_user_state, check_for_update
+from app.updater import MAX_ZIP_BYTES, apply_local_zip, apply_update, backup_user_state, check_for_update
 
 
 def _make_zip(entries: dict[str, bytes]) -> bytes:
@@ -173,6 +173,66 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(r2.status_code, 200)
             self.assertTrue(r2.json()["ok"])
             self.assertTrue(r2.json()["restart_required"])
+
+    def test_apply_local_zip_protects_user_data_and_blocks_traversal(self) -> None:
+        with self.assertRaises(ValueError):
+            apply_local_zip(self.app_root, self.data_dir, b"")
+        with self.assertRaises(ValueError):
+            apply_local_zip(self.app_root, self.data_dir, b"not-a-zip")
+        with self.assertRaises(ValueError):
+            apply_local_zip(self.app_root, self.data_dir, b"x" * (MAX_ZIP_BYTES + 1))
+
+        wsea_zip = _make_zip({
+            "WaifuStudio/app/updater.py": b"# wsea updater\n",
+            "WaifuStudio/static/css/tokens.css": b":root {}\n",
+            "WaifuStudio/README.md": b"# WSEA\n",
+            "WaifuStudio/data/waifu.db": b"OVERWRITTEN",
+            "WaifuStudio/ComfyUI/main.py": b"evil",
+            "WaifuStudio/.venv-linux/bin/python": b"evil",
+            "WaifuStudio/tools/x.exe": b"evil",
+            "WaifuStudio/../escape.txt": b"evil",
+        })
+        res = apply_local_zip(self.app_root, self.data_dir, wsea_zip)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["install_kind"], "zip_local")
+        self.assertEqual(res["files_updated"], 3)
+        self.assertTrue(res["restart_required"])
+        self.assertEqual((self.app_root / "app" / "updater.py").read_bytes(), b"# wsea updater\n")
+        self.assertEqual((self.app_root / "static" / "css" / "tokens.css").read_bytes(), b":root {}\n")
+        self.assertEqual((self.app_root / "README.md").read_bytes(), b"# WSEA\n")
+
+        self.assertEqual((self.data_dir / "waifu.db").read_bytes(), b"SQLITE_USER_DATA")
+        self.assertEqual((Path(res["backup_dir"]) / "waifu.db").read_bytes(), b"SQLITE_USER_DATA")
+        self.assertFalse((self.app_root / "ComfyUI").exists())
+        self.assertFalse((self.app_root / ".venv-linux").exists())
+        self.assertFalse((self.app_root / "tools").exists())
+        self.assertFalse((self.root / "escape.txt").exists())
+
+    def test_api_update_apply_zip_route(self) -> None:
+        api_data_dir = self.root / "api_zip_data"
+        target_root = self.root / "zip_target_root"
+        target_root.mkdir(parents=True, exist_ok=True)
+        cfg = EngineConfig(
+            comfy_root=self.root / "ComfyUI",
+            comfy_url="http://127.0.0.1:8288",
+            data_dir=api_data_dir,
+        )
+        app = create_app(config=cfg)
+        client = TestClient(app)
+
+        bad = client.post("/api/update/apply_zip", content=b"invalid", headers={"Content-Type": "application/zip"})
+        self.assertEqual(bad.status_code, 400)
+        self.assertFalse(bad.json()["ok"])
+
+        good_zip = _make_zip({"WaifuStudio/docs/macos.md": b"# macos\n"})
+        with patch("app.routes.updater.APP_ROOT", target_root):
+            ok = client.post("/api/update/apply_zip", content=good_zip, headers={"Content-Type": "application/zip"})
+        self.assertEqual(ok.status_code, 200)
+        body = ok.json()
+        self.assertTrue(body["ok"])
+        self.assertEqual(body["install_kind"], "zip_local")
+        self.assertEqual(body["files_updated"], 1)
+        self.assertEqual((target_root / "docs" / "macos.md").read_bytes(), b"# macos\n")
 
 
 if __name__ == "__main__":

@@ -66,3 +66,6 @@ credentials.json
 *.bak
 *.backup
 
+# Paquetes distribuibles generados localmente
+dist/
+

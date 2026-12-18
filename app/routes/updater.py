@@ -8,7 +8,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from app.config import APP_ROOT
-from app.updater import apply_update, check_for_update
+from app.updater import apply_local_zip, apply_update, check_for_update
 
 router = APIRouter()
 
@@ -39,6 +39,18 @@ async def api_update_apply(request: Request):
     data_dir = request.app.state.config.data_dir
     try:
         return await asyncio.to_thread(apply_update, APP_ROOT, data_dir, zipball_url=zipball_url)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"ok": False, "error": str(exc)})
+    except RuntimeError as exc:
+        return JSONResponse(status_code=502, content={"ok": False, "error": str(exc)})
+
+
+@router.post("/api/update/apply_zip")
+async def api_update_apply_zip(request: Request):
+    raw = await request.body()
+    data_dir = request.app.state.config.data_dir
+    try:
+        return await asyncio.to_thread(apply_local_zip, APP_ROOT, data_dir, raw)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"ok": False, "error": str(exc)})
     except RuntimeError as exc:

@@ -34,6 +34,7 @@ param(
     [string]$Root = '',
     [string]$Remote = 'origin',
     [string]$Branch = 'main',
+    [string]$ZipPath = '',
     [switch]$NoBackup,
     [switch]$NoStart,
     [switch]$SkipInstall,
@@ -113,9 +114,40 @@ if (-not (Test-Path -LiteralPath (Join-Path $Root 'install\install.ps1'))) {
     throw ("No encuentro install\install.ps1 en {0}" -f $Root)
 }
 
-$inside = & git -C $Root rev-parse --is-inside-work-tree 2>$null
-if ($LASTEXITCODE -ne 0 -or "$inside".Trim() -ne 'true') {
-    throw 'Esta carpeta no es un repo Git. update.bat solo actualiza instalaciones clonadas con Git; para una instalacion ZIP hay que usar una carpeta nueva y copiar data\ y ComfyUI\user\.'
+$venvPython = Join-Path $Root '.venv\Scripts\python.exe'
+if (-not (Test-Path -LiteralPath $venvPython)) {
+    $venvPython = 'python'
+}
+
+$inside = $null
+if (Test-Path -LiteralPath (Join-Path $Root '.git')) {
+    $inside = & git -C $Root rev-parse --is-inside-work-tree 2>$null
+}
+if ($ZipPath -or -not (Test-Path -LiteralPath (Join-Path $Root '.git')) -or $LASTEXITCODE -ne 0 -or "$inside".Trim() -ne 'true') {
+    if ($DryRun) {
+        Write-Host 'Dry-run: aplicaria actualizacion ZIP con python -m app.updater.' -ForegroundColor Yellow
+        exit 0
+    }
+    Stop-WaifuProcesses
+    Start-Sleep -Seconds 2
+    if ($ZipPath) {
+        Write-Step ("aplicando ZIP local: {0}" -f $ZipPath)
+        & $venvPython -m app.updater --zip $ZipPath
+    } else {
+        Write-Step 'actualizando instalacion ZIP via app.updater'
+        & $venvPython -m app.updater --apply
+    }
+    if ($LASTEXITCODE -ne 0) {
+        throw ("app.updater fallo (exit {0})" -f $LASTEXITCODE)
+    }
+    Write-Ok 'actualizacion ZIP completada'
+    if (-not $NoStart) {
+        $startScript = Join-Path $Root 'scripts\open_window.ps1'
+        if (Test-Path -LiteralPath $startScript) {
+            & $startScript
+        }
+    }
+    exit 0
 }
 
 $currentBranch = (& git -C $Root rev-parse --abbrev-ref HEAD).Trim()
