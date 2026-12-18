@@ -77,23 +77,39 @@ function renderJobs(jobs) {
     .join("");
 }
 
+const dismissedJobIds = new Set();
+let lastRenderedJobs = [];
+
 async function pollJobs() {
   try {
-    const res = await fetch("/api/hub/jobs");
+    const res = await fetch("/api/hub/jobs", { cache: "no-store" });
     if (!res.ok) return;
     const data = await res.json();
     const jobs = data.jobs || [];
+    lastRenderedJobs = jobs;
     let newlyDone = false;
     for (const j of jobs) {
       const prev = lastJobStates.get(j.id);
-      if (prev && prev !== "done" && j.status === "done") {
-        newlyDone = true;
+      if (prev !== "done" && j.status === "done") {
+        if (prev) newlyDone = true;
+        if (!dismissedJobIds.has(j.id)) {
+          setTimeout(() => {
+            dismissedJobIds.add(j.id);
+            renderJobs(lastRenderedJobs.filter((x) => !dismissedJobIds.has(x.id)));
+          }, 4000);
+        }
       }
       lastJobStates.set(j.id, j.status);
     }
-    renderJobs(jobs);
+    renderJobs(jobs.filter((j) => !dismissedJobIds.has(j.id)));
     if (newlyDone) {
-      await selectHubTab(activeHubTab);
+      fetch("/api/models?scan=1", { cache: "no-store" }).catch(() => {});
+      if (activeHubTab === "civitai" || activeHubTab === "huggingface") {
+        const q = $("hub-search-input")?.value?.trim() || "";
+        if (q) await runSearch();
+      } else {
+        await selectHubTab(activeHubTab);
+      }
     }
     const active = jobs.some((j) => j.status === "downloading");
     if (!active && jobsTimer) {
@@ -405,7 +421,13 @@ async function loadInstalled(category = activeInstalledCategory) {
     btn.addEventListener("click", () => {
       try {
         const files = JSON.parse(btn.dataset.files || "[]");
-        if (files.length) startInstall(files, btn.dataset.label || "Dependencias");
+        if (files.length) {
+          triggerInstall({
+            files,
+            label: btn.dataset.label || "Dependencias",
+            target: getInstallTarget(),
+          });
+        }
       } catch {}
     });
   });
