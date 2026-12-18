@@ -153,6 +153,40 @@ FEATURED_PACKS: list[dict[str, Any]] = [
             }
         ],
     },
+    {
+        "id": "qwen-image-2.1-editor",
+        "name": "Qwen-Image 2.1 Editor (Pósters + Edición · 24 GB)",
+        "family": "editor",
+        "source": "huggingface",
+        "repo": "Comfy-Org/Qwen-Image-2.1",
+        "size_gb": 20.5,
+        "min_vram_gb": 22.0,
+        "description": "El #1 open-source en edición con referencias y tipografía en pósters. Ideal en GPU Nube 24 GB.",
+        "files": [
+            {
+                "filename": "qwen_image_2.1_fp8_scaled.safetensors",
+                "subdir": "diffusion_models",
+                "url": "https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/diffusion_models/qwen_image_2.1_fp8_scaled.safetensors",
+            }
+        ],
+    },
+    {
+        "id": "qwen-image-2.1-turbo",
+        "name": "Qwen-Image 2.1 Turbo GGUF (Editor 12 GB)",
+        "family": "editor",
+        "source": "huggingface",
+        "repo": "unsloth/Qwen-Image-2.1-Turbo-GGUF",
+        "size_gb": 11.2,
+        "min_vram_gb": 12.0,
+        "description": "Alternativa rápida y ligera de Qwen-Image 2.1 cuantizada para GPUs de 12 GB VRAM.",
+        "files": [
+            {
+                "filename": "qwen-image-2.1-turbo-Q4_K_M.gguf",
+                "subdir": "diffusion_models",
+                "url": "https://huggingface.co/unsloth/Qwen-Image-2.1-Turbo-GGUF/resolve/main/qwen-image-2.1-turbo-Q4_K_M.gguf",
+            }
+        ],
+    },
 ]
 
 FEATURED_LLMS: list[dict[str, Any]] = [
@@ -431,13 +465,31 @@ class ModelHub:
             cur["llm_active_model"] = str(llm_active_model).strip()
         return self._write_config(cur)
 
-    def search_huggingface(self, query: str, *, limit: int = 12, vram_gb: float | None = None) -> list[dict[str, Any]]:
+    def search_huggingface(
+        self,
+        query: str,
+        *,
+        category: str = "all",
+        limit: int = 12,
+        vram_gb: float | None = None,
+    ) -> list[dict[str, Any]]:
         tok = self.load_tokens()["hf_token"]
         headers = {"User-Agent": "WaifuStudio/3.0"}
         if tok:
             headers["Authorization"] = f"Bearer {tok}"
+        clean_q = query.strip()
+        if not clean_q:
+            cat = str(category or "all").strip().lower()
+            if cat == "editor":
+                clean_q = "qwen-image OR flux-2 edit"
+            elif cat == "video":
+                clean_q = "minimax-h3 OR wan2.2"
+            elif cat == "imagen":
+                clean_q = "anima OR sdxl anime"
+            else:
+                clean_q = "sdxl anime"
         url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(
-            {"search": query.strip() or "sdxl anime", "sort": "downloads", "direction": "-1", "limit": max(1, min(30, int(limit)))}
+            {"search": clean_q, "sort": "downloads", "direction": "-1", "limit": max(1, min(30, int(limit)))}
         )
         status, raw = self._http("GET", url, headers, 20.0)
         if not (200 <= status < 300):
@@ -781,3 +833,60 @@ class ModelHub:
                 except OSError:
                     pass
         return {"ok": True, "deleted": deleted}
+
+    @staticmethod
+    def _classify_installed_model(subdir: str, filename: str) -> str:
+        low_name = filename.lower()
+        low_sub = subdir.replace("\\", "/").strip("/").lower()
+        top = low_sub.split("/")[0] if low_sub else ""
+        if any(k in low_name for k in ("wan", "minimax", "h3", "vdn", "ltx", "hunyuan")) or top == "vdn":
+            return "video"
+        if any(k in low_name for k in ("qwen_image", "qwen-image", "edit", "flux-2", "kontext", "inpaint")):
+            return "editor"
+        if top == "llm":
+            return "llm"
+        if top == "upscale_models":
+            return "upscale"
+        if top in ("checkpoints", "diffusion_models", "loras", "unet"):
+            return "imagen"
+        return "otros"
+
+    def list_installed_models(self) -> list[dict[str, Any]]:
+        exts = {".safetensors", ".gguf", ".ckpt", ".pth", ".pt"}
+        seen: set[tuple[str, str]] = set()
+        items: list[dict[str, Any]] = []
+        roots = [("local", self.models_root)]
+        shared = self.models_root.parent.parent / "models"
+        if shared != self.models_root and shared.is_dir():
+            roots.append(("shared", shared))
+
+        for location, root in roots:
+            if not root.is_dir():
+                continue
+            root_res = root.resolve()
+            for path in sorted(root_res.rglob("*")):
+                if not path.is_file():
+                    continue
+                if path.name.endswith((".part", ".cache")) or ".cache" in path.parts:
+                    continue
+                if path.suffix.lower() not in exts:
+                    continue
+                rel = path.relative_to(root_res)
+                rel_subdir = rel.parent.as_posix() if rel.parent != Path(".") else ""
+                key = (rel_subdir.lower(), path.name.lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    size_gb = round(path.stat().st_size / (1024**3), 2)
+                except OSError:
+                    size_gb = 0.0
+                items.append({
+                    "filename": path.name,
+                    "subdir": rel_subdir,
+                    "category": self._classify_installed_model(rel_subdir, path.name),
+                    "size_gb": size_gb,
+                    "location": location,
+                    "deletable": location == "local",
+                })
+        return items

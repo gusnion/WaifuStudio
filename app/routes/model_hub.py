@@ -166,6 +166,7 @@ async def api_hub_search(
     source: str = "civitai",
     q: str = "",
     type: str = "Checkpoint",
+    category: str = "all",
     all_families: bool = False,
     limit: int = 12,
 ):
@@ -181,7 +182,7 @@ async def api_hub_search(
     vram_gb, gpu_name = await asyncio.to_thread(_active_vram_gb, request)
     try:
         if source == "huggingface":
-            items = await asyncio.to_thread(hub.search_huggingface, q, limit=limit, vram_gb=vram_gb)
+            items = await asyncio.to_thread(hub.search_huggingface, q, category=category, limit=limit, vram_gb=vram_gb)
         else:
             items = await asyncio.to_thread(
                 hub.search_civitai,
@@ -242,6 +243,25 @@ async def api_hub_install(request: Request):
 @router.get("/api/hub/jobs")
 async def api_hub_jobs(request: Request) -> dict:
     return {"ok": True, "jobs": _hub(request).list_jobs()}
+
+
+@router.get("/api/hub/installed")
+async def api_hub_installed(request: Request, category: str = "") -> dict:
+    hub = _hub(request)
+    all_items = await asyncio.to_thread(hub.list_installed_models)
+    counts: dict[str, int] = {"imagen": 0, "editor": 0, "video": 0, "llm": 0, "upscale": 0, "otros": 0}
+    for it in all_items:
+        cat = str(it.get("category") or "otros")
+        counts[cat] = counts.get(cat, 0) + 1
+    cat_filter = str(category or "").strip().lower()
+    if cat_filter and cat_filter != "all":
+        if cat_filter == "otros":
+            filtered = [it for it in all_items if it.get("category") in ("otros", "upscale")]
+        else:
+            filtered = [it for it in all_items if it.get("category") == cat_filter]
+    else:
+        filtered = all_items
+    return {"ok": True, "total": len(all_items), "counts": counts, "items": filtered}
 
 
 @router.post("/api/hub/delete")

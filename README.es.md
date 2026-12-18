@@ -1,18 +1,18 @@
-# WaifuStudio 3.0.0 — Estudio local y nube privada de producción anime
+# WaifuStudio 3.2.0 — Estudio local y nube privada de producción anime
 
 <p align="center">
   <img src="static/waifustudio-icon.png" width="112" alt="Icono de WaifuStudio">
 </p>
 
-[![Versión](https://img.shields.io/badge/versión-3.0.0-ff4081.svg)](https://github.com/gusnion/WaifuStudio)
+[![Versión](https://img.shields.io/badge/versión-3.2.0-ff4081.svg)](https://github.com/gusnion/WaifuStudio)
 [![Licencia: MIT](https://img.shields.io/badge/Licencia-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![Plataformas](https://img.shields.io/badge/Windows%20%2B%20Linux-nativo-76b900.svg)](docs/linux.md)
+[![Plataformas](https://img.shields.io/badge/Windows%20%2B%20Linux%20%2B%20macOS-nativo-76b900.svg)](docs/linux.md)
 [![Motor](https://img.shields.io/badge/Motor-ComfyUI%20Local%20%2F%20Nube-orange.svg)](https://github.com/comfyanonymous/ComfyUI)
 [![Patreon](https://img.shields.io/badge/Patreon-gusnon-ff424d.svg)](https://www.patreon.com/gusnon)
 
 > [English](README.md) | Español | [日本語](README.ja.md) | [中文](README.zh.md) | [Русский](README.ru.md)
 
-WaifuStudio es un estudio abierto para imágenes anime, personajes OC y vídeo corto que corre en **Windows y Linux**. Tu galería, personajes y base de datos viven siempre en tu PC; el motor ComfyUI puede correr en **tu GPU local** o en **tu propia GPU en la nube** (**Google Cloud L4**, **RunPod**, **Vast.ai** o servidor propio), con **Model Hub** (HuggingFace + Civitai + semáforo de VRAM) y **Packs Curados**.
+WaifuStudio es un estudio abierto para imágenes anime, personajes OC, edición con pincel de máscara y vídeo corto que corre en **Windows, Linux y macOS**. Tu galería, personajes y base de datos viven siempre en tu PC; el motor ComfyUI puede correr bajo demanda en **tu GPU local** o en **tu propia GPU en la nube** (**Google Cloud T4/L4/A100**, **RunPod**, **Vast.ai** o servidor propio), con **Model Hub** (Civitai + HuggingFace + **Instalados** + **Asistente LLM en CPU**), **preview en vivo**, **Packs Curados** y **actualizador 1-clic (Git/ZIP)**.
 
 ## Idiomas
 

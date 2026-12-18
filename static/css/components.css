@@ -3624,8 +3624,51 @@ html[data-theme="light"] .v3-tip-badge::after {
 .hub-search-bar { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; }
 .hub-search-bar.hidden { display: none; }
 .hub-search-bar input { flex: 1 1 auto; width: auto; min-width: 0; }
-.hub-search-bar select { flex: 0 0 auto; width: auto; min-width: 135px; }
+.hub-search-bar select { flex: 0 0 auto; width: auto; min-width: 155px; }
 .hub-search-bar button { flex: 0 0 auto; white-space: nowrap; }
+.hub-installed-filters {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.hub-installed-filters.hidden { display: none; }
+.hub-filter-pill {
+  padding: 0.28rem 0.65rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hub-filter-pill:hover {
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.hub-filter-pill.active {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.hub-location-badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.16rem 0.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--muted);
+}
+.hub-location-badge.is-local {
+  color: var(--text);
+}
+.hub-location-badge.is-shared {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 35%, var(--border));
+}
 .hub-llm-env-bar {
   display: flex;
   align-items: center;

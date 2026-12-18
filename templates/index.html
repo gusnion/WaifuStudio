@@ -2714,8 +2714,11 @@
           <button type="button" class="hub-tab-btn" data-hub-tab="civitai">Civitai</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="huggingface">HuggingFace</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="llm">Asistente LLM</button>
+          <button type="button" class="hub-tab-btn" data-hub-tab="installed">Instalados</button>
           <button type="button" class="hub-tab-btn" data-hub-tab="tokens">Tokens API</button>
         </div>
+
+        <div id="hub-installed-filters" class="hub-installed-filters hidden"></div>
 
         <div id="hub-llm-env-bar" class="hub-llm-env-bar hidden">
           <label class="hub-llm-env-label">
@@ -2736,6 +2739,12 @@
           <select id="hub-search-type">
             <option value="Checkpoint">Checkpoints</option>
             <option value="LORA">LoRAs</option>
+          </select>
+          <select id="hub-hf-category" class="hidden">
+            <option value="all">Todos los ámbitos</option>
+            <option value="imagen">Imagen (Anima / SDXL)</option>
+            <option value="editor">Editores (Qwen / Flux)</option>
+            <option value="video">Vídeo (Wan / MiniMax H3)</option>
           </select>
           <button id="btn-hub-search" type="button" class="primary">Buscar</button>
         </div>

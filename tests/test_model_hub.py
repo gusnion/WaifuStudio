@@ -230,6 +230,68 @@ class ModelHubTests(unittest.TestCase):
         bad_del = client.post("/api/hub/delete", json={"files": [{"subdir": "../data", "filename": "waifu.db"}]})
         self.assertEqual(bad_del.status_code, 400)
 
+    def test_list_installed_models_classification_and_hf_categories(self) -> None:
+        captured_urls: list[str] = []
+
+        def fake_http(method, url, headers, timeout):
+            captured_urls.append(url)
+            return 200, json.dumps([]).encode("utf-8")
+
+        hub = ModelHub(self.cfg.data_dir, self.cfg.comfy_models_dir, http_fn=fake_http)
+        mroot = self.cfg.comfy_models_dir
+        for rel in (
+            "checkpoints/animagine-xl.safetensors",
+            "diffusion_models/qwen_image_2.1_fp8.safetensors",
+            "diffusion_models/wan22_rapid.safetensors",
+            "llm/qwen35-4b/Qwen3.5-4B-anime.gguf",
+            "upscale_models/RealESRGAN_x2plus.pth",
+            "vae/qwen_vae.safetensors",
+            "checkpoints/downloading.safetensors.part",
+        ):
+            p = mroot / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"data")
+
+        # Biblioteca compartida ../models/
+        shared = mroot.parent.parent / "models" / "loras" / "shared_style.safetensors"
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        shared.write_bytes(b"shared")
+
+        items = hub.list_installed_models()
+        by_name = {it["filename"]: it for it in items}
+        self.assertNotIn("downloading.safetensors.part", by_name)
+        self.assertEqual(by_name["animagine-xl.safetensors"]["category"], "imagen")
+        self.assertEqual(by_name["qwen_image_2.1_fp8.safetensors"]["category"], "editor")
+        self.assertEqual(by_name["wan22_rapid.safetensors"]["category"], "video")
+        self.assertEqual(by_name["Qwen3.5-4B-anime.gguf"]["category"], "llm")
+        self.assertEqual(by_name["RealESRGAN_x2plus.pth"]["category"], "upscale")
+        self.assertEqual(by_name["qwen_vae.safetensors"]["category"], "otros")
+        self.assertTrue(by_name["animagine-xl.safetensors"]["deletable"])
+        self.assertEqual(by_name["shared_style.safetensors"]["location"], "shared")
+        self.assertFalse(by_name["shared_style.safetensors"]["deletable"])
+
+        app = create_app(config=self.cfg)
+        app.state.model_hub = hub
+        client = TestClient(app)
+
+        r_all = client.get("/api/hub/installed")
+        self.assertEqual(r_all.status_code, 200)
+        body = r_all.json()
+        self.assertEqual(body["total"], 7)
+        self.assertEqual(body["counts"]["editor"], 1)
+        self.assertEqual(body["counts"]["video"], 1)
+        self.assertEqual(body["counts"]["llm"], 1)
+
+        r_ed = client.get("/api/hub/installed?category=editor")
+        self.assertEqual(r_ed.status_code, 200)
+        self.assertEqual([x["filename"] for x in r_ed.json()["items"]], ["qwen_image_2.1_fp8.safetensors"])
+
+        # Busqueda inteligente HF por ambito
+        client.get("/api/hub/search?source=huggingface&category=editor")
+        client.get("/api/hub/search?source=huggingface&category=video")
+        self.assertTrue(any("qwen-image" in u for u in captured_urls))
+        self.assertTrue(any("minimax-h3" in u for u in captured_urls))
+
 
 if __name__ == "__main__":
     unittest.main()

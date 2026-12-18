@@ -4,6 +4,7 @@ import { $, on } from "../dom.js";
 import { openCloudModal } from "./cloud_gpu.js";
 
 let activeHubTab = "featured";
+let activeInstalledCategory = "all";
 let jobsTimer = null;
 const lastJobStates = new Map();
 
@@ -132,13 +133,14 @@ function getInstallTarget() {
 }
 
 function familyCode(item) {
-  const raw = String(item?.family || item?.base_model || "").toLowerCase();
+  const raw = String(item?.family || item?.base_model || item?.category || "").toLowerCase();
   if (raw === "llm" || raw.includes("gguf")) return "LLM";
+  if (raw === "editor") return "EDITOR";
   if (raw.includes("anima")) return "ANIMA";
   if (raw.includes("h3") || raw.includes("minimax")) return "H3";
-  if (raw.includes("wan")) return "WAN";
+  if (raw.includes("wan") || raw === "video") return "WAN";
   if (raw.includes("upscal")) return "UPSCALER";
-  if (raw.includes("illustrious") || raw.includes("pony") || raw.includes("noob") || raw.includes("sdxl")) return "SDXL";
+  if (raw.includes("illustrious") || raw.includes("pony") || raw.includes("noob") || raw.includes("sdxl") || raw === "imagen") return "SDXL";
   return raw ? raw.toUpperCase().slice(0, 8) : "SDXL";
 }
 
@@ -326,6 +328,76 @@ async function loadLlms() {
   bindCardEvents(box);
 }
 
+async function loadInstalled(category = activeInstalledCategory) {
+  activeInstalledCategory = category || "all";
+  const box = $("hub-results");
+  const filtersEl = $("hub-installed-filters");
+  if (!box) return;
+  box.innerHTML = `<p class="hint">Escaneando modelos instalados...</p>`;
+  const res = await fetch("/api/hub/installed", { cache: "no-store" });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    box.innerHTML = `<p class="hint error">${esc(data.error || "Error listando modelos")}</p>`;
+    return;
+  }
+  const counts = data.counts || {};
+  const total = Number(data.total || 0);
+  if ($("hub-hw-badge")) {
+    $("hub-hw-badge").textContent = `${total} modelo${total === 1 ? "" : "s"} instalado${total === 1 ? "" : "s"}`;
+  }
+  if (filtersEl) {
+    const otrosCount = (counts.otros || 0) + (counts.upscale || 0);
+    const defs = [
+      ["all", `Todos (${total})`],
+      ["imagen", `Imagen (${counts.imagen || 0})`],
+      ["editor", `Editores (${counts.editor || 0})`],
+      ["video", `Vídeo (${counts.video || 0})`],
+      ["llm", `LLM (${counts.llm || 0})`],
+      ["otros", `Otros (${otrosCount})`],
+    ];
+    filtersEl.innerHTML = defs
+      .map(([key, lbl]) => `<button type="button" class="hub-filter-pill${activeInstalledCategory === key ? " active" : ""}" data-cat="${esc(key)}">${esc(lbl)}</button>`)
+      .join("");
+    filtersEl.querySelectorAll(".hub-filter-pill").forEach((btn) => {
+      btn.addEventListener("click", () => loadInstalled(btn.dataset.cat || "all"));
+    });
+  }
+  const allItems = data.items || [];
+  const items = activeInstalledCategory === "all"
+    ? allItems
+    : allItems.filter((it) => activeInstalledCategory === "otros"
+        ? (it.category === "otros" || it.category === "upscale")
+        : it.category === activeInstalledCategory);
+  if (!items.length) {
+    box.innerHTML = `<p class="hint">No hay modelos instalados en esta categoría.</p>`;
+    return;
+  }
+  box.innerHTML = items
+    .map((it) => {
+      const catLabel = String(it.category || "otros").toUpperCase();
+      const locLabel = it.location === "shared" ? "Biblioteca compartida" : "Local";
+      const locClass = it.location === "shared" ? "is-shared" : "is-local";
+      const delBtn = it.deletable
+        ? `<button type="button" class="hub-delete-btn danger" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "")}" data-name="${esc(it.filename)}">Borrar</button>`
+        : "";
+      return `
+        <div class="hub-card">
+          ${renderCover({ ...it, name: it.filename }, catLabel, "")}
+          <div class="hub-card-body">
+            <span class="hub-card-title" title="${esc(it.filename)}">${esc(it.filename)}</span>
+            <div class="hub-card-meta">${esc(it.subdir || "models")}</div>
+            <div class="hub-card-foot">
+              <span class="hub-location-badge ${locClass}">${esc(locLabel)}</span>
+            </div>
+          </div>
+          <div class="hub-card-actions">${delBtn}</div>
+        </div>
+      `;
+    })
+    .join("");
+  bindCardEvents(box);
+}
+
 async function runSearch() {
   const box = $("hub-results");
   if (!box) return;
@@ -334,8 +406,9 @@ async function runSearch() {
     return loadLlms();
   }
   const type = $("hub-search-type")?.value || "Checkpoint";
+  const category = $("hub-hf-category")?.value || "all";
   box.innerHTML = `<p class="hint">Buscando en ${esc(activeHubTab === "llm" ? "HuggingFace GGUF" : activeHubTab)}...</p>`;
-  const url = `/api/hub/search?source=${encodeURIComponent(activeHubTab)}&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}`;
+  const url = `/api/hub/search?source=${encodeURIComponent(activeHubTab)}&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}&category=${encodeURIComponent(category)}`;
   const res = await fetch(url);
   const data = await res.json();
   if (!res.ok) {
@@ -413,9 +486,11 @@ function selectHubTab(tab) {
   });
   const isSearch = tab === "civitai" || tab === "huggingface" || tab === "llm";
   $("hub-llm-env-bar")?.classList.toggle("hidden", tab !== "llm");
-  document.querySelector(".hub-target-wrap")?.classList.toggle("hidden", tab === "llm" || tab === "tokens");
+  $("hub-installed-filters")?.classList.toggle("hidden", tab !== "installed");
+  document.querySelector(".hub-target-wrap")?.classList.toggle("hidden", tab === "llm" || tab === "tokens" || tab === "installed");
   $("hub-search-bar")?.classList.toggle("hidden", !isSearch);
   $("hub-search-type")?.classList.toggle("hidden", tab !== "civitai");
+  $("hub-hf-category")?.classList.toggle("hidden", tab !== "huggingface");
   const searchInput = $("hub-search-input");
   if (searchInput) {
     searchInput.placeholder = tab === "llm"
@@ -426,6 +501,7 @@ function selectHubTab(tab) {
   $("hub-results")?.classList.toggle("hidden", tab === "tokens");
   if (tab === "featured") loadFeatured();
   else if (tab === "tokens") loadTokensStatus();
+  else if (tab === "installed") loadInstalled();
   else if (tab === "llm") (searchInput?.value?.trim() ? runSearch() : loadLlms());
   else runSearch();
 }
@@ -452,6 +528,9 @@ export function initModelHub() {
   on("btn-hub-search", "click", runSearch);
   $("hub-search-input")?.addEventListener("keydown", (e) => {
     if (e.key === "Enter") runSearch();
+  });
+  $("hub-hf-category")?.addEventListener("change", () => {
+    if (activeHubTab === "huggingface") runSearch();
   });
 
   $("hub-llm-target")?.addEventListener("change", (e) => {

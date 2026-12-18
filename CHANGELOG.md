@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.0 — 2026-12-18
+
+Versión base consolidada multiplataforma (Windows + Linux + macOS) con mejoras de calidad de vida, administración completa de modelos y herramientas creativas.
+
+- `[HUB]` Nueva pestaña **Instalados** en el Model Hub categorizada automáticamente en **Imagen**, **Editores**, **Vídeo**, **Asistente LLM** y **Otros** (con peso en GB y borrado seguro). Añadidas alternativas de **Editores** (`Qwen-Image 2.1 FP8` / `Turbo GGUF`) y filtro por ámbito (**Imagen**, **Editores**, **Vídeo Wan / MiniMax H3**) en HuggingFace.
+- `[INPAINT]` **Pincel Interactivo de Máscara** (`<canvas>` HTML5 nativo con pincel, goma, tamaño y deshacer) para Inpaint en **Imagen** (`LoadImageMask` + `SetLatentNoiseMask`) y máscara sobre la 1ª referencia en **Editor**.
+- `[PREVIEW]` **Preview visual latente en vivo** durante el muestreo (`app/progress.py` → `GET /api/jobs/{id}/preview`) y lectura automática de metadatos **`ModelSpec`** embebidos en `.safetensors`.
+- `[ENGINE]` Arranque y apagado bajo demanda del motor local desde **Motor GPU → Mi PC** (`POST /api/cloud/local/start|stop`, auto-arranque al generar, sin cargar ComfyUI en `start.bat` cuando se usa nube).
+- `[INSTALL]` Instaladores limpios sin descarga automática de 120 GB de modelos en los 3 SO (`install.bat`, `install.sh --with-engine`), icono nativo **`WaifuStudio.app`** en macOS, **Tour Guiado Interactivo (Spotlight)** en el primer arranque y **Actualizador ZIP + Git** con drag & drop desde el menú `☰`.
+
 ## 3.0.0 — 2026-12-16
 
 Lanzamiento mayor multiplataforma (Linux + Windows) con soporte de **Mi Nube Privada** y **Model Hub estilo LM Studio**.
