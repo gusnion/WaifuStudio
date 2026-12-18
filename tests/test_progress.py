@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import struct
 import threading
 import time
 import unittest
@@ -34,7 +35,7 @@ class FakeSocket:
         if self._messages:
             item = self._messages.pop(0)
             self.received += 1
-            return item if isinstance(item, str) else json.dumps(item)
+            return item if isinstance(item, (str, bytes, bytearray)) else json.dumps(item)
         await asyncio.Event().wait()
         raise AssertionError("inalcanzable")
 
@@ -213,6 +214,29 @@ class ProgressTrackerTests(unittest.TestCase):
         self.assertTrue(wait_for(lambda: tracker.percent() is not None))
 
         self.assertEqual(tracker.percent(), 33.33)
+
+    def test_preview_binario_jpeg_y_png_incrementa_preview_seq(self):
+        jpeg_frame = struct.pack(">II", 1, 1) + b"\xff\xd8\xff\xe0FAKEJPEG"
+        png_frame = struct.pack(">II", 1, 2) + b"\x89PNG\r\n\x1a\nFAKEPNG"
+        ignored_frame = struct.pack(">II", 2, 1) + b"OTHER"
+        factory = FakeFactory(
+            [
+                {"type": "execution_start", "data": {"prompt_id": "pid"}},
+                ignored_frame,
+                jpeg_frame,
+                png_frame,
+            ]
+        )
+        tracker = self.build(factory)
+        self.assertIsNone(tracker.snapshot_preview())
+
+        tracker.start()
+        self.assertTrue(wait_for(lambda: tracker.snapshot().get("preview_seq") == 2))
+
+        raw, mime, seq = tracker.snapshot_preview()
+        self.assertEqual(seq, 2)
+        self.assertEqual(mime, "image/png")
+        self.assertEqual(raw, b"\x89PNG\r\n\x1a\nFAKEPNG")
 
 
 if __name__ == "__main__":

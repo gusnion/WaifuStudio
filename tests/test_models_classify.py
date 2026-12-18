@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
+import json
+import struct
+import tempfile
 import unittest
+from pathlib import Path
 
-from app.registry import DEFAULT_SUBFAMILY, infer_prompt_profile, infer_subfamily
+from app.config import EngineConfig
+from app.registry import DEFAULT_SUBFAMILY, ModelRegistry, infer_prompt_profile, infer_subfamily
+from app.routes.models import read_safetensors_modelspec, scan_disk_models
 
 SDXL_TENSORS = (
     "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight",
@@ -79,6 +85,60 @@ class InferPromptProfileSubfamilyTests(unittest.TestCase):
 
     def test_nombre_manda_para_natural(self):
         self.assertEqual(infer_prompt_profile("realvisxl-v5", family="sdxl", subfamily="sdxl_base"), "sdxl_natural")
+
+
+class ModelSpecSafetensorsTests(unittest.TestCase):
+    def _write_safetensors(self, path: Path, header: dict) -> None:
+        raw_hdr = json.dumps(header).encode("utf-8")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(struct.pack("<Q", len(raw_hdr)) + raw_hdr + b"\x00" * 16)
+
+    def test_read_safetensors_modelspec_y_scan_disk_models(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ckpt = root / "ComfyUI" / "models" / "checkpoints" / "demo-sdxl.safetensors"
+            header = {
+                "__metadata__": {
+                    "modelspec.title": "Demo SDXL Model",
+                    "modelspec.author": "StudioAuthor",
+                    "modelspec.license": "CreativeML-OpenRAIL-M",
+                    "modelspec.resolution": "1024x1024",
+                    "modelspec.architecture": "stable-diffusion-xl-v1-base",
+                    "modelspec.description": "Modelo de prueba con ModelSpec embebido",
+                },
+                "conditioner.embedders.0.transformer.text_model.embeddings.token_embedding.weight": {
+                    "dtype": "F16",
+                    "shape": [1, 1],
+                    "data_offsets": [0, 2],
+                },
+                "model.diffusion_model.input_blocks.0.0.weight": {
+                    "dtype": "F16",
+                    "shape": [1, 1],
+                    "data_offsets": [2, 4],
+                },
+            }
+            self._write_safetensors(ckpt, header)
+
+            spec = read_safetensors_modelspec(ckpt)
+            self.assertEqual(spec["title"], "Demo SDXL Model")
+            self.assertEqual(spec["author"], "StudioAuthor")
+            self.assertEqual(spec["license"], "CreativeML-OpenRAIL-M")
+            self.assertEqual(spec["resolution"], "1024x1024")
+            self.assertEqual(spec["architecture"], "stable-diffusion-xl-v1-base")
+            self.assertEqual(spec["description"], "Modelo de prueba con ModelSpec embebido")
+
+            cfg = EngineConfig(
+                comfy_root=root / "ComfyUI",
+                comfy_url="http://127.0.0.1:8288",
+                data_dir=root / "data",
+            )
+            reg = ModelRegistry()
+            added = scan_disk_models(cfg, reg)
+            self.assertEqual(len(added), 1)
+            entry = reg.models[0]
+            self.assertEqual(entry.license, "CreativeML-OpenRAIL-M")
+            self.assertIn("StudioAuthor", entry.notes)
+            self.assertIn("ModelSpec embebido", entry.notes)
 
 
 if __name__ == "__main__":

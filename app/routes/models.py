@@ -80,6 +80,38 @@ _GENERIC_BOORU_TAGS = frozenset({
 })
 
 
+def _modelspec_from_meta(meta: Any) -> dict[str, str]:
+    if not isinstance(meta, dict):
+        return {}
+    out: dict[str, str] = {}
+    for key in ("title", "author", "license", "resolution", "architecture", "description"):
+        val = meta.get(f"modelspec.{key}")
+        if isinstance(val, str) and val.strip():
+            out[key] = val.strip()
+    return out
+
+
+def read_safetensors_modelspec(path: Path) -> dict[str, str]:
+    """Extrae metadatos modelspec.* de __metadata__ leyendo solo la cabecera JSON."""
+    try:
+        with path.open("rb") as handle:
+            raw8 = handle.read(8)
+            if len(raw8) < 8:
+                return {}
+            (hlen,) = struct.unpack("<Q", raw8)
+            if hlen == 0 or hlen > _MAX_HEADER_READ_BYTES:
+                return {}
+            body = handle.read(hlen)
+            if len(body) < hlen:
+                return {}
+            hdr = json.loads(body.decode("utf-8"))
+    except (OSError, ValueError, struct.error):
+        return {}
+    if not isinstance(hdr, dict):
+        return {}
+    return _modelspec_from_meta(hdr.get("__metadata__"))
+
+
 def classify_safetensors_file(path: Path) -> tuple[str, bytes]:
     """Clasifica un .safetensors leyendo solo su cabecera JSON (<1ms, sin RAM/GPU).
 
@@ -286,6 +318,7 @@ def scan_disk_models(cfg: Any, registry: ModelRegistry | None = None) -> list[di
                     meta = hdr["__metadata__"]
                 tensor_names = [k for k in hdr if k != "__metadata__"]
         subfamily = infer_subfamily(meta, tensor_names, rel_name)
+        modelspec = _modelspec_from_meta(meta)
 
         if kind == "checkpoint":
             model_family = "sdxl"
@@ -336,16 +369,23 @@ def scan_disk_models(cfg: Any, registry: ModelRegistry | None = None) -> list[di
         _pp_family, preprompt_name = default_preprompt_for_profile(
             prompt_profile, model_family
         )
+        spec_notes_parts: list[str] = []
+        if modelspec.get("author"):
+            spec_notes_parts.append(f"Autor: {modelspec['author']}")
+        if modelspec.get("description"):
+            spec_notes_parts.append(modelspec["description"])
+        final_notes = " · ".join(spec_notes_parts) if spec_notes_parts else notes
+        final_license = modelspec.get("license") or "no verificada (archivo local del usuario)"
         entry = ModelEntry(
             id=model_id,
             family=model_family,
             display_name=path.stem,
             profile=profile,
             source=source,
-            license="no verificada (archivo local del usuario)",
+            license=final_license,
             preprompt=preprompt_name,
             defaults=defaults,
-            notes=notes,
+            notes=final_notes,
             prompt_profile=prompt_profile,
             subfamily=subfamily,
         )
@@ -509,6 +549,12 @@ def scan_disk_loras(comfy_root: Any) -> list[dict]:
             else:
                 lora_subfamily = ""
 
+        lora_spec = _modelspec_from_meta(meta)
+        lora_notes_parts = [_lora_upload_notes(inferred)]
+        if lora_spec.get("author"):
+            lora_notes_parts.append(f"Autor: {lora_spec['author']}")
+        if lora_spec.get("description"):
+            lora_notes_parts.append(lora_spec["description"])
         entry = {
             "id": lora_id,
             "family": family,
@@ -518,8 +564,8 @@ def scan_disk_loras(comfy_root: Any) -> list[dict]:
             "trigger": trigger,
             "default_weight": 1.0,
             "source": "auto-detectado (ComfyUI\\models\\loras)",
-            "license": "no verificada (archivo del usuario)",
-            "notes": _lora_upload_notes(inferred),
+            "license": lora_spec.get("license") or "no verificada (archivo del usuario)",
+            "notes": " · ".join(p for p in lora_notes_parts if p),
         }
         try:
             saved = _call_add_lora(entry)

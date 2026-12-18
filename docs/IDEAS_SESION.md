@@ -93,3 +93,14 @@ Archivo de notas acumulativas de ideas surgidas en conversación. Incluye evalua
   - **Idea 2 / 2b**: Pestaña con terminal PTY integrada (`xterm.js` + auto-detección de `opencode`, `claude`, `codex`, `gemini`, `agy` en `127.0.0.1`).
   - **Idea 3**: Soporte avanzado para LLMs agentes grandes (30B–35B MoE o remotos en RunPod/Ollama).
   - Nuevas integraciones experimentales de vídeo/audio/edición antes de pasar a la versión estable pública.
+
+---
+
+## Hoja de Ruta `v3.2` (Aprobado para base; sin perfiles ni Tauri)
+- **Incluido**:
+  1. **Lectura de metadatos `ModelSpec` en `.safetensors`**: extraer autor, título, licencia y resolución nativa desde la cabecera del archivo al escanear modelos/LoRAs locales.
+  2. **Preview visual latente en vivo**: mostrar el progreso visual paso a paso mientras ComfyUI muestrea (frames binarios del WebSocket `/ws` → `GET /api/jobs/{job_id}/preview`).
+  3. **Pincel interactivo de máscara (en evaluación)**: `<canvas>` HTML5 nativo (sin librerías) para Editor (Qwen-Image 2.1) e Inpaint en Imagen (`SetLatentNoiseMask`).
+- **Descartado explícitamente de la app base**:
+  - Perfiles de generación guardados (ese valor vive en los **Packs Curados** de presets de Patreon).
+  - Empaquetado nativo Tauri.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import struct
 import threading
 import urllib.parse
 from collections.abc import AsyncIterable, AsyncIterator
@@ -49,7 +50,11 @@ class ProgressTracker:
             "total": None,
             "node": None,
             "state": "unknown",
+            "preview_seq": 0,
         }
+        self._preview_bytes: bytes | None = None
+        self._preview_mime: str = "image/jpeg"
+        self._preview_seq: int = 0
         self._cancelled = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
@@ -84,9 +89,18 @@ class ProgressTracker:
             thread.join(timeout=5.0)
 
     def snapshot(self) -> dict:
-        """Copia del estado actual con claves step/total/node/state."""
+        """Copia del estado actual con claves step/total/node/state/preview_seq."""
         with self._lock:
-            return dict(self._state)
+            snap = dict(self._state)
+            snap["preview_seq"] = self._preview_seq
+            return snap
+
+    def snapshot_preview(self) -> tuple[bytes, str, int] | None:
+        """Devuelve `(raw_bytes, mime_type, seq)` del ultimo preview latente o None."""
+        with self._lock:
+            if not self._preview_bytes:
+                return None
+            return self._preview_bytes, self._preview_mime, self._preview_seq
 
     @property
     def is_cancelled(self) -> bool:
@@ -157,10 +171,35 @@ class ProgressTracker:
                 except asyncio.CancelledError:
                     raise
 
+    @staticmethod
+    def _extract_binary(raw: Any) -> bytes | None:
+        if isinstance(raw, (bytes, bytearray)):
+            return bytes(raw)
+        data = getattr(raw, "data", None)
+        if isinstance(data, (bytes, bytearray)):
+            return bytes(data)
+        return None
+
+    def _apply_binary(self, raw_bytes: bytes) -> bool:
+        if len(raw_bytes) <= 8:
+            return False
+        event_type, img_fmt = struct.unpack(">II", raw_bytes[:8])
+        if event_type == 1 and img_fmt in (1, 2):
+            with self._lock:
+                self._preview_bytes = raw_bytes[8:]
+                self._preview_mime = "image/png" if img_fmt == 2 else "image/jpeg"
+                self._preview_seq += 1
+                self._state["preview_seq"] = self._preview_seq
+            return True
+        return False
+
     async def _consume(self, ws: AsyncIterable[Any]) -> None:
         async for raw in ws:
             if self._stop_event.is_set():
                 return
+            binary = self._extract_binary(raw)
+            if binary is not None and self._apply_binary(binary):
+                continue
             message = self._decode(raw)
             if isinstance(message, dict):
                 self._apply(message)

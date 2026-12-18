@@ -146,7 +146,7 @@ async function pollJob(
       }
       if (job.status === "queued" || job.status === "running") {
         if (progressFn) {
-          progressFn(job.progress);
+          progressFn(job.progress, jobId, job.status);
         }
         statusFn(job.status === "running" ? "Generando..." : "En cola...");
         continue;

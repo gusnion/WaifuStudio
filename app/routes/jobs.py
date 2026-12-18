@@ -10,12 +10,12 @@ from __future__ import annotations
 from typing import Any
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from app.config import EngineConfig
 from app.engine import EngineError
 
-PROGRESS_KEYS = ("step", "total", "percent", "node", "state")
+PROGRESS_KEYS = ("step", "total", "percent", "node", "state", "preview_seq")
 MEDIA_URL = "/media/{gen_id}/{name}"
 
 _JOBS: dict[int, dict] = {}
@@ -89,6 +89,7 @@ async def api_job(job_id: str, request: Request) -> Any:
             "percent": tracker.percent(),
             "node": snapshot.get("node"),
             "state": snapshot.get("state"),
+            "preview_seq": snapshot.get("preview_seq", 0),
         }
     elif isinstance(job.get("progress"), dict):
         snapshot = job["progress"]
@@ -110,6 +111,22 @@ async def api_job(job_id: str, request: Request) -> Any:
         "prompt": job.get("prompt"),
         "negative": job.get("negative"),
     }
+
+
+@router.get("/api/jobs/{job_id}/preview")
+async def api_job_preview(job_id: str, request: Request) -> Any:
+    job = (getattr(request.app.state, "jobs", None) or {}).get(job_id)
+    if not job:
+        return Response(status_code=204)
+    record = _JOBS.get(job.get("gen_id"))
+    tracker = record.get("tracker") if record else None
+    if tracker is None or not hasattr(tracker, "snapshot_preview"):
+        return Response(status_code=204)
+    snap = tracker.snapshot_preview()
+    if snap is None:
+        return Response(status_code=204)
+    raw, mime, _seq = snap
+    return Response(content=raw, media_type=mime, headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/jobs/{job_id}/cancel")

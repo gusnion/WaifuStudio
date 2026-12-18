@@ -676,7 +676,33 @@ async function generate() {
     const data = await postJson("/api/generate", payload);
     const ids = Array.isArray(data.job_ids) && data.job_ids.length ? data.job_ids : [data.job_id];
     reloadImageViewerFirstPage().catch(() => {});
-    await enqueueJobs(ids, { statusFn: setStatus, onDone: (job) => { reloadImageViewerFirstPage().catch(() => {}); captureLoraThumbnail(job).catch(() => {}); } });
+    let lastPreviewJobId = null;
+    let lastPreviewSeq = 0;
+    await enqueueJobs(ids, {
+      statusFn: setStatus,
+      progressFn: (prog, jobId, status) => {
+        setProgress(prog);
+        if (jobId !== lastPreviewJobId) {
+          lastPreviewJobId = jobId;
+          lastPreviewSeq = 0;
+        }
+        const seq = Number(prog?.preview_seq || 0);
+        if (status === "running" && seq > lastPreviewSeq && jobId) {
+          lastPreviewSeq = seq;
+          const img = $("image-preview-img");
+          if (img) {
+            img.src = `/api/jobs/${encodeURIComponent(jobId)}/preview?seq=${seq}`;
+            img.classList.remove("hidden");
+            $("image-preview-empty")?.classList.add("hidden");
+            $("image-preview")?.classList.add("has-image");
+          }
+        }
+      },
+      onDone: (job) => {
+        reloadImageViewerFirstPage().catch(() => {});
+        captureLoraThumbnail(job).catch(() => {});
+      },
+    });
   } catch (error) {
     setStatus(error.message, true);
   } finally {
