@@ -249,7 +249,15 @@ async def api_hub_jobs(request: Request) -> dict:
 async def api_hub_installed(request: Request, category: str = "") -> dict:
     hub = _hub(request)
     all_items = await asyncio.to_thread(hub.list_installed_models)
-    counts: dict[str, int] = {"imagen": 0, "editor": 0, "video": 0, "llm": 0, "upscale": 0, "otros": 0}
+    counts: dict[str, int] = {
+        "imagen": 0,
+        "editor": 0,
+        "video": 0,
+        "llm": 0,
+        "dependencias": 0,
+        "upscale": 0,
+        "otros": 0,
+    }
     for it in all_items:
         cat = str(it.get("category") or "otros")
         counts[cat] = counts.get(cat, 0) + 1

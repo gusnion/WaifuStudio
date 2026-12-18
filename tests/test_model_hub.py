@@ -265,7 +265,7 @@ class ModelHubTests(unittest.TestCase):
         self.assertEqual(by_name["wan22_rapid.safetensors"]["category"], "video")
         self.assertEqual(by_name["Qwen3.5-4B-anime.gguf"]["category"], "llm")
         self.assertEqual(by_name["RealESRGAN_x2plus.pth"]["category"], "upscale")
-        self.assertEqual(by_name["qwen_vae.safetensors"]["category"], "otros")
+        self.assertEqual(by_name["qwen_vae.safetensors"]["category"], "dependencias")
         self.assertTrue(by_name["animagine-xl.safetensors"]["deletable"])
         self.assertEqual(by_name["shared_style.safetensors"]["location"], "shared")
         self.assertFalse(by_name["shared_style.safetensors"]["deletable"])

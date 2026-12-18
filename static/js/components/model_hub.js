@@ -353,6 +353,7 @@ async function loadInstalled(category = activeInstalledCategory) {
       ["editor", `Editores (${counts.editor || 0})`],
       ["video", `Vídeo (${counts.video || 0})`],
       ["llm", `LLM (${counts.llm || 0})`],
+      ["dependencias", `Dependencias (${counts.dependencias || 0})`],
       ["otros", `Otros (${otrosCount})`],
     ];
     filtersEl.innerHTML = defs
@@ -377,6 +378,10 @@ async function loadInstalled(category = activeInstalledCategory) {
       const catLabel = String(it.category || "otros").toUpperCase();
       const locLabel = it.location === "shared" ? "Biblioteca compartida" : "Local";
       const locClass = it.location === "shared" ? "is-shared" : "is-local";
+      const missingDeps = Array.isArray(it.missing_deps) ? it.missing_deps : [];
+      const depsBtn = missingDeps.length
+        ? `<button type="button" class="hub-install-deps-btn primary" data-label="${esc(`Dependencias de ${it.filename}`)}" data-files="${esc(JSON.stringify(missingDeps))}" title="${esc(`Faltan: ${missingDeps.map((d) => d.filename).join(", ")}`)}">! Instalar dependencias</button>`
+        : "";
       const delBtn = it.deletable
         ? `<button type="button" class="hub-delete-btn danger" data-filename="${esc(it.filename)}" data-subdir="${esc(it.subdir || "")}" data-name="${esc(it.filename)}">Borrar</button>`
         : "";
@@ -390,12 +395,20 @@ async function loadInstalled(category = activeInstalledCategory) {
               <span class="hub-location-badge ${locClass}">${esc(locLabel)}</span>
             </div>
           </div>
-          <div class="hub-card-actions">${delBtn}</div>
+          <div class="hub-card-actions">${depsBtn}${delBtn}</div>
         </div>
       `;
     })
     .join("");
   bindCardEvents(box);
+  box.querySelectorAll(".hub-install-deps-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      try {
+        const files = JSON.parse(btn.dataset.files || "[]");
+        if (files.length) startInstall(files, btn.dataset.label || "Dependencias");
+      } catch {}
+    });
+  });
 }
 
 async function runSearch() {

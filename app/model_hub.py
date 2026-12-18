@@ -882,6 +882,8 @@ class ModelHub:
         low_name = filename.lower()
         low_sub = subdir.replace("\\", "/").strip("/").lower()
         top = low_sub.split("/")[0] if low_sub else ""
+        if top in ("vae", "text_encoders", "clip_projections", "clip"):
+            return "dependencias"
         if any(k in low_name for k in ("wan", "minimax", "h3", "vdn", "ltx", "hunyuan")) or top == "vdn":
             return "video"
         if any(k in low_name for k in ("qwen_image", "qwen-image", "edit", "flux-2", "kontext", "inpaint")):
@@ -893,6 +895,18 @@ class ModelHub:
         if top in ("checkpoints", "diffusion_models", "loras", "unet"):
             return "imagen"
         return "otros"
+
+    def missing_dependencies_for(self, subdir: str, filename: str) -> list[dict[str, str]]:
+        """Devuelve la lista de dependencias obligatorias faltantes para un modelo instalado."""
+        low_sub = subdir.replace("\\", "/").strip("/").lower()
+        low_name = filename.lower()
+        if low_sub == "diffusion_models" and "anima" in low_name:
+            return [
+                dict(dep)
+                for dep in ANIMA_COMPANION_FILES
+                if not self.is_file_installed(dep["subdir"], dep["filename"])
+            ]
+        return []
 
     def list_installed_models(self) -> list[dict[str, Any]]:
         exts = {".safetensors", ".gguf", ".ckpt", ".pth", ".pt"}
@@ -931,5 +945,6 @@ class ModelHub:
                     "size_gb": size_gb,
                     "location": location,
                     "deletable": location == "local",
+                    "missing_deps": self.missing_dependencies_for(rel_subdir, path.name),
                 })
         return items
