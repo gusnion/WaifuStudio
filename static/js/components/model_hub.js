@@ -78,6 +78,7 @@ function renderJobs(jobs) {
 }
 
 const dismissedJobIds = new Set();
+const pendingDismissIds = new Set();
 let lastRenderedJobs = [];
 
 async function pollJobs() {
@@ -92,8 +93,10 @@ async function pollJobs() {
       const prev = lastJobStates.get(j.id);
       if (prev !== "done" && j.status === "done") {
         if (prev) newlyDone = true;
-        if (!dismissedJobIds.has(j.id)) {
+        if (!dismissedJobIds.has(j.id) && !pendingDismissIds.has(j.id)) {
+          pendingDismissIds.add(j.id);
           setTimeout(() => {
+            pendingDismissIds.delete(j.id);
             dismissedJobIds.add(j.id);
             renderJobs(lastRenderedJobs.filter((x) => !dismissedJobIds.has(x.id)));
           }, 4000);
@@ -127,18 +130,22 @@ function startJobsPoll() {
 }
 
 async function triggerInstall(payload) {
-  const res = await fetch("/api/hub/install", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  const data = await res.json();
-  if (!res.ok) {
-    renderJobs([{ label: payload.label || "Error", status: "error", error: data.error || "Fallo al iniciar descarga" }]);
-    return;
+  try {
+    const res = await fetch("/api/hub/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      renderJobs([{ label: payload.label || "Error", status: "error", error: data.error || "Fallo al iniciar descarga" }]);
+      return;
+    }
+    await pollJobs();
+    startJobsPoll();
+  } catch (err) {
+    renderJobs([{ label: payload.label || "Error", status: "error", error: err?.message || "Error de red al iniciar descarga" }]);
   }
-  await pollJobs();
-  startJobsPoll();
 }
 
 function getInstallTarget() {
@@ -150,9 +157,11 @@ function getInstallTarget() {
 
 function familyCode(item) {
   const raw = String(item?.family || item?.base_model || item?.category || "").toLowerCase();
+  const nameRaw = String(item?.name || item?.filename || "").toLowerCase();
   if (raw === "llm" || raw.includes("gguf")) return "LLM";
   if (raw === "editor") return "EDITOR";
-  if (raw.includes("anima")) return "ANIMA";
+  if (raw === "dependencias" || raw === "dependency" || raw === "deps") return "DEPS";
+  if (raw.includes("anima") || nameRaw.includes("anima")) return "ANIMA";
   if (raw.includes("h3") || raw.includes("minimax")) return "H3";
   if (raw.includes("wan") || raw === "video") return "WAN";
   if (raw.includes("upscal")) return "UPSCALER";
@@ -186,55 +195,76 @@ function bindCardEvents(container) {
   });
   container.querySelectorAll(".hub-install-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      const packId = btn.dataset.packId;
-      const target = getInstallTarget();
-      if (packId) {
-        await triggerInstall({ pack_id: packId, target });
-      } else {
-        await triggerInstall({
-          label: btn.dataset.label || "Modelo",
-          target,
-          files: [{
-            filename: btn.dataset.filename,
-            subdir: btn.dataset.subdir || "checkpoints",
-            url: btn.dataset.url,
-          }],
-        });
+      if (btn.disabled) return;
+      btn.disabled = true;
+      try {
+        const packId = btn.dataset.packId;
+        const target = getInstallTarget();
+        if (packId) {
+          await triggerInstall({ pack_id: packId, target });
+        } else {
+          await triggerInstall({
+            label: btn.dataset.label || "Modelo",
+            target,
+            files: [{
+              filename: btn.dataset.filename,
+              subdir: btn.dataset.subdir || "checkpoints",
+              url: btn.dataset.url,
+            }],
+          });
+        }
+      } finally {
+        btn.disabled = false;
       }
     });
   });
   container.querySelectorAll(".hub-use-llm-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const llmId = btn.dataset.llmId;
-      if (!llmId) return;
+      if (!llmId || btn.disabled) return;
       btn.disabled = true;
-      const res = await fetch("/api/hub/llm_env", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ llm_active_model: llmId }),
-      });
-      if (res.ok) {
-        await loadLlms();
-      } else {
+      try {
+        const res = await fetch("/api/hub/llm_env", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ llm_active_model: llmId }),
+        });
+        if (res.ok) {
+          await loadLlms();
+        } else {
+          btn.disabled = false;
+        }
+      } catch {
         btn.disabled = false;
       }
     });
   });
   container.querySelectorAll(".hub-delete-btn").forEach((btn) => {
     btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
       const name = btn.dataset.name || "este modelo";
       if (!window.confirm(`¿Borrar los archivos locales de ${name}?`)) return;
-      const packId = btn.dataset.packId;
-      const body = packId
-        ? { pack_id: packId }
-        : { files: [{ subdir: btn.dataset.subdir || "checkpoints", filename: btn.dataset.filename }] };
-      const res = await fetch("/api/hub/delete", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      if (res.ok) {
-        await selectHubTab(activeHubTab);
+      btn.disabled = true;
+      try {
+        const packId = btn.dataset.packId;
+        const body = packId
+          ? { pack_id: packId }
+          : { files: [{ subdir: btn.dataset.subdir || "checkpoints", filename: btn.dataset.filename }] };
+        const res = await fetch("/api/hub/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (res.ok) {
+          await selectHubTab(activeHubTab);
+        } else {
+          const data = await res.json().catch(() => ({}));
+          renderJobs([{ label: name, status: "error", error: data.error || "No se pudo borrar el modelo" }]);
+        }
+      } catch (err) {
+        renderJobs([{ label: name, status: "error", error: err?.message || "Error de red al borrar modelo" }]);
+      } finally {
+        btn.disabled = false;
       }
     });
   });
@@ -244,8 +274,18 @@ async function loadFeatured() {
   const box = $("hub-results");
   if (!box) return;
   box.innerHTML = `<p class="hint">Cargando packs destacados...</p>`;
-  const res = await fetch("/api/hub/featured");
-  const data = await res.json();
+  let data = {};
+  try {
+    const res = await fetch("/api/hub/featured");
+    data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      box.innerHTML = `<p class="hint error">${esc(data.error || "Error cargando packs destacados")}</p>`;
+      return;
+    }
+  } catch {
+    box.innerHTML = `<p class="hint error">Error de conexión cargando packs destacados.</p>`;
+    return;
+  }
   if ($("hub-hw-badge")) {
     $("hub-hw-badge").textContent = data.vram_gb ? `${data.gpu_name} · ${data.vram_gb} GB VRAM` : "Sin GPU activa";
   }
@@ -291,8 +331,18 @@ async function loadLlms() {
   const box = $("hub-results");
   if (!box) return;
   box.innerHTML = `<p class="hint">Cargando asistentes LLM recomendados...</p>`;
-  const res = await fetch("/api/hub/llms");
-  const data = await res.json();
+  let data = {};
+  try {
+    const res = await fetch("/api/hub/llms");
+    data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      box.innerHTML = `<p class="hint error">${esc(data.error || "Error cargando asistentes LLM")}</p>`;
+      return;
+    }
+  } catch {
+    box.innerHTML = `<p class="hint error">Error de conexión cargando asistentes LLM.</p>`;
+    return;
+  }
   const llmTarget = data.llm_target || "local";
   if ($("hub-llm-target")) $("hub-llm-target").value = llmTarget;
   if ($("hub-llm-ext-url")) {
@@ -350,10 +400,16 @@ async function loadInstalled(category = activeInstalledCategory) {
   const filtersEl = $("hub-installed-filters");
   if (!box) return;
   box.innerHTML = `<p class="hint">Escaneando modelos instalados...</p>`;
-  const res = await fetch("/api/hub/installed", { cache: "no-store" });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    box.innerHTML = `<p class="hint error">${esc(data.error || "Error listando modelos")}</p>`;
+  let data = {};
+  try {
+    const res = await fetch("/api/hub/installed", { cache: "no-store" });
+    data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      box.innerHTML = `<p class="hint error">${esc(data.error || "Error listando modelos")}</p>`;
+      return;
+    }
+  } catch {
+    box.innerHTML = `<p class="hint error">Error de conexión listando modelos.</p>`;
     return;
   }
   const counts = data.counts || {};
@@ -391,7 +447,7 @@ async function loadInstalled(category = activeInstalledCategory) {
   }
   box.innerHTML = items
     .map((it) => {
-      const catLabel = String(it.category || "otros").toUpperCase();
+      const catLabel = it.category === "dependencias" ? "DEPS" : String(it.category || "otros").toUpperCase();
       const locLabel = it.location === "shared" ? "Biblioteca compartida" : "Local";
       const locClass = it.location === "shared" ? "is-shared" : "is-local";
       const missingDeps = Array.isArray(it.missing_deps) ? it.missing_deps : [];
@@ -418,17 +474,21 @@ async function loadInstalled(category = activeInstalledCategory) {
     .join("");
   bindCardEvents(box);
   box.querySelectorAll(".hub-install-deps-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
+      if (btn.disabled) return;
+      btn.disabled = true;
       try {
         const files = JSON.parse(btn.dataset.files || "[]");
         if (files.length) {
-          triggerInstall({
+          await triggerInstall({
             files,
             label: btn.dataset.label || "Dependencias",
             target: getInstallTarget(),
           });
         }
-      } catch {}
+      } catch {} finally {
+        btn.disabled = false;
+      }
     });
   });
 }
@@ -444,10 +504,16 @@ async function runSearch() {
   const category = $("hub-hf-category")?.value || "all";
   box.innerHTML = `<p class="hint">Buscando en ${esc(activeHubTab === "llm" ? "HuggingFace GGUF" : activeHubTab)}...</p>`;
   const url = `/api/hub/search?source=${encodeURIComponent(activeHubTab)}&q=${encodeURIComponent(q)}&type=${encodeURIComponent(type)}&category=${encodeURIComponent(category)}`;
-  const res = await fetch(url);
-  const data = await res.json();
-  if (!res.ok) {
-    box.innerHTML = `<p class="hint error">${esc(data.error || "Error consultando API")}</p>`;
+  let data = {};
+  try {
+    const res = await fetch(url);
+    data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      box.innerHTML = `<p class="hint error">${esc(data.error || "Error consultando API")}</p>`;
+      return;
+    }
+  } catch {
+    box.innerHTML = `<p class="hint error">Error de conexión consultando API.</p>`;
     return;
   }
   if ($("hub-hw-badge")) {
@@ -506,11 +572,15 @@ async function runSearch() {
 }
 
 async function loadTokensStatus() {
-  const res = await fetch("/api/hub/config");
-  if (!res.ok) return;
-  const data = await res.json();
-  if ($("hub-tokens-status")) {
-    $("hub-tokens-status").textContent = `HF: ${data.has_hf_token ? "guardado" : "vacio"} · Civitai: ${data.has_civitai_key ? "guardado" : "vacio"}`;
+  try {
+    const res = await fetch("/api/hub/config");
+    if (!res.ok) return;
+    const data = await res.json().catch(() => ({}));
+    if ($("hub-tokens-status")) {
+      $("hub-tokens-status").textContent = `HF: ${data.has_hf_token ? "guardado" : "vacio"} · Civitai: ${data.has_civitai_key ? "guardado" : "vacio"}`;
+    }
+  } catch {
+    // ignore transient status errors
   }
 }
 
@@ -555,6 +625,11 @@ export function initModelHub() {
   modal.addEventListener("click", (e) => {
     if (e.target === modal) modal.classList.add("hidden");
   });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !modal.classList.contains("hidden")) {
+      modal.classList.add("hidden");
+    }
+  });
 
   document.querySelectorAll(".hub-tab-btn").forEach((b) => {
     b.addEventListener("click", () => selectHubTab(b.dataset.hubTab || "featured"));
@@ -574,38 +649,57 @@ export function initModelHub() {
   });
 
   on("btn-hub-llm-env-save", "click", async () => {
+    const btn = $("btn-hub-llm-env-save");
     const llm_target = $("hub-llm-target")?.value || "local";
     const llm_external_url = $("hub-llm-ext-url")?.value?.trim() || "";
     const statusEl = $("hub-llm-env-status");
-    const res = await fetch("/api/hub/llm_env", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ llm_target, llm_external_url }),
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      if (statusEl) statusEl.textContent = data.error || "Error guardando entorno";
-      return;
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch("/api/hub/llm_env", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ llm_target, llm_external_url }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (statusEl) statusEl.textContent = data.error || "Error guardando entorno";
+        return;
+      }
+      if (statusEl) statusEl.textContent = "Entorno LLM guardado";
+      await loadLlms();
+    } catch {
+      if (statusEl) statusEl.textContent = "Error de conexión guardando entorno";
+    } finally {
+      if (btn) btn.disabled = false;
     }
-    if (statusEl) statusEl.textContent = "Entorno LLM guardado";
-    await loadLlms();
   });
 
   on("btn-hub-save-tokens", "click", async () => {
+    const btn = $("btn-hub-save-tokens");
     const hf_token = $("hub-hf-token")?.value?.trim();
     const civitai_api_key = $("hub-civitai-key")?.value?.trim();
     const body = {};
     if (hf_token) body.hf_token = hf_token;
     if (civitai_api_key) body.civitai_api_key = civitai_api_key;
-    const res = await fetch("/api/hub/config", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    if (res.ok) {
-      if ($("hub-hf-token")) $("hub-hf-token").value = "";
-      if ($("hub-civitai-key")) $("hub-civitai-key").value = "";
-      await loadTokensStatus();
+    if (btn) btn.disabled = true;
+    try {
+      const res = await fetch("/api/hub/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (res.ok) {
+        if ($("hub-hf-token")) $("hub-hf-token").value = "";
+        if ($("hub-civitai-key")) $("hub-civitai-key").value = "";
+        await loadTokensStatus();
+      } else if ($("hub-tokens-status")) {
+        const data = await res.json().catch(() => ({}));
+        $("hub-tokens-status").textContent = data.error || "Error guardando tokens";
+      }
+    } catch {
+      if ($("hub-tokens-status")) $("hub-tokens-status").textContent = "Error de conexión guardando tokens";
+    } finally {
+      if (btn) btn.disabled = false;
     }
   });
 }

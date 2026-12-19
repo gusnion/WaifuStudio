@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/gusnion/WaifuStudio/releases/latest"><img src="https://img.shields.io/badge/version-3.2.0-ff4081.svg" alt="Version 3.2.0"></a>
+  <a href="https://github.com/gusnion/WaifuStudio/releases/latest"><img src="https://img.shields.io/badge/version-3.2.5-ff4081.svg" alt="Version 3.2.5"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Platforms-Windows%20%7C%20Linux%20%7C%20macOS-76b900.svg" alt="Windows | Linux | macOS">
   <a href="https://github.com/comfyanonymous/ComfyUI"><img src="https://img.shields.io/badge/Powered%20by-ComfyUI-orange.svg" alt="Powered by ComfyUI"></a>

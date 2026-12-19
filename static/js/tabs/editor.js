@@ -568,10 +568,9 @@ function updateEditorMode(options = {}) {
   }
   const hint = $("editor-refs-hint");
   if (hint) {
+    hint.classList.toggle("hidden", edit);
     hint.textContent = multiview
       ? "Referencias (hasta 10): la multivista usa la primera y el mismo seed para todas las vistas."
-      : edit
-      ? "En «Editar» se trabaja sobre la imagen seleccionada en el visor de Imagen (o clic en la galería de abajo); describe el cambio."
       : "Referencias (hasta 10): en «Generar» guían estilo/composición; clic en la galería de abajo para añadirlas.";
   }
   if (edit && options.sync !== false) {

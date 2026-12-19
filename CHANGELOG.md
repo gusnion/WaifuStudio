@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.5 — 2026-12-19
+
+Versión de cierre de estabilización y seguridad de la rama pública `3.2` (auditoría QA + chaos testing).
+
+- `[SECURITY]` Endurecimiento de seguridad en descargas y actualizador: saneamiento con `shlex.quote` + allowlist de subcarpetas/extensiones en Model Hub (local y GCP), verificación estricta de hostname HTTPS antes de enviar tokens (`HF_TOKEN`/`CIVITAI_API_KEY`), restricción del actualizador remoto al repo oficial y límites de streaming/anti zip-bomb en `POST /api/update/apply_zip`.
+- `[FIX]` **Editor + Inpaint**: conectado `mask_b64` de punta a punta en el backend de Editor (`app/routes/editor.py` + `app/editor.py`) y preservación de canal alfa/luminancia al redimensionar máscaras en Imagen.
+- `[FIX]` **Model Hub y Dependencias**: corregidos los filtros por ámbito de HuggingFace (sin operador `OR`), unificado `RealESRGAN_x2.pth` con Upscaler, pack `Wan 2.1/2.2 VAE` con tamaño y nombre reales, detección de archivos truncados de 0 bytes, auto-dependencias Anima por metadatos `modelspec` + categoría `Dependencias` y borrado seguro en raíz `models/`.
+- `[FIX]` **Estabilidad de API y UI**: eliminados HTTP 500 ante payloads JSON inválidos, validación previa de parámetros/imágenes sin dejar archivos huérfanos en `ComfyUI/input/`, protección anti doble clic en botones críticos, cierre con `Escape` en `Model Hub` y `Motor GPU`, recarga correcta en `Audio`/`OC Maker`/`Addons`, contraste accesible en botones deshabilitados (tema claro/oscuro), `timeout` en FFmpeg de Audio y traducciones/humanización del banner de primer arranque.
+
 ## 3.2.0 — 2026-12-18
 
 Versión base consolidada multiplataforma (Windows + Linux + macOS) con mejoras de calidad de vida, administración completa de modelos y herramientas creativas.

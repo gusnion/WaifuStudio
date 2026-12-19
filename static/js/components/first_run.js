@@ -4,6 +4,17 @@ const MAX_ATTEMPTS = 12;
 let attempt = 0;
 let timer = null;
 
+function humanizeDetail(detail) {
+  const text = String(detail || "");
+  if (/Errno 111|Connection refused|WinError 10061/i.test(text)) {
+    return "Motor ComfyUI desconectado (no responde en el puerto local). Inícialo desde GPU / Nube o revisa la conexión.";
+  }
+  if (/timed? ?out/i.test(text)) {
+    return "El motor ComfyUI tardó demasiado en responder.";
+  }
+  return text;
+}
+
 function renderFirstRun(data) {
   const box = document.getElementById("first-run-banner");
   if (!box) return;
@@ -13,19 +24,19 @@ function renderFirstRun(data) {
   }
   box.replaceChildren();
   const title = document.createElement("strong");
-  title.textContent = "First-run check: missing setup";
+  title.textContent = "Comprobación inicial: falta configuración";
   const intro = document.createElement("span");
-  intro.textContent = " Resolve these items before the first image:";
+  intro.textContent = " Resuelve estos elementos antes de generar tu primera imagen:";
   const list = document.createElement("ul");
   for (const item of data.items || []) {
     if (item.ok || !item.required) continue;
     const li = document.createElement("li");
-    li.textContent = `${item.label}: ${item.detail}`;
+    li.textContent = `${item.label}: ${humanizeDetail(item.detail)}`;
     list.appendChild(li);
   }
   const dismiss = document.createElement("button");
   dismiss.type = "button";
-  dismiss.textContent = "Dismiss";
+  dismiss.textContent = "Cerrar";
   dismiss.addEventListener("click", () => {
     sessionStorage.setItem(DISMISS_KEY, "1");
     box.classList.add("hidden");

@@ -534,7 +534,7 @@ def parse_denoise(value: Any) -> float:
 
 
 def resolve_upscale_model_file(model_file: str, config: Any = None) -> str:
-    """Fallback transparente a RealESRGAN_x2.pth si el modelo no existe en disco."""
+    """Fallback transparente a RealESRGAN_x2.pth (o RealESRGAN_x2plus.pth) si el modelo no existe en disco."""
     if not config or not hasattr(config, "comfy_root"):
         return model_file
     models_dir = Path(config.comfy_root) / "models" / "upscale_models"
@@ -543,9 +543,10 @@ def resolve_upscale_model_file(model_file: str, config: Any = None) -> str:
     target = models_dir / model_file
     if target.is_file():
         return model_file
-    fallback = models_dir / "RealESRGAN_x2.pth"
-    if fallback.is_file():
-        return "RealESRGAN_x2.pth"
+    for alt in ("RealESRGAN_x2.pth", "RealESRGAN_x2plus.pth"):
+        fallback = models_dir / alt
+        if fallback.is_file():
+            return alt
     return model_file
 
 
@@ -579,7 +580,7 @@ def clamp_or_validate_upscale_dimensions(
 
     effective_scale = (
         2
-        if model_file == "RealESRGAN_x2.pth"
+        if model_file in ("RealESRGAN_x2.pth", "RealESRGAN_x2plus.pth")
         else (scale if isinstance(scale, int) and scale > 0 else 2)
     )
     if passes == 2 and max(width, height) * (effective_scale ** 2) > MAX_UPSCALE_OUTPUT_SIDE:
@@ -713,8 +714,8 @@ def probe_video_metadata(
 
 
 def _effective_video_scale(scale: int, model_file: str | None) -> int:
-    """Escala real: x2 fija para RealESRGAN_x2, si no la solicitada valida."""
-    if model_file == "RealESRGAN_x2.pth":
+    """Escala real: x2 fija para RealESRGAN_x2/x2plus, si no la solicitada valida."""
+    if model_file in ("RealESRGAN_x2.pth", "RealESRGAN_x2plus.pth"):
         return 2
     return scale if isinstance(scale, int) and scale > 0 else 2
 

@@ -28,6 +28,14 @@ button.primary {
   font-weight: 600;
 }
 
+button.primary:disabled {
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--muted);
+  opacity: 0.85;
+  cursor: default;
+}
+
 button.secondary {
   background: var(--panel-2);
   border-color: var(--border);

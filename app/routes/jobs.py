@@ -164,9 +164,15 @@ async def api_job_cancel(job_id: str, request: Request) -> Any:
     prompt_id = record.get("prompt_id") if record else None
     if status == "queued":
         if engine is not None:
-            engine.delete_queued(prompt_id)
+            try:
+                engine.delete_queued(prompt_id)
+            except Exception:
+                pass
     elif engine is not None:
-        engine.interrupt()
+        try:
+            engine.interrupt()
+        except Exception:
+            pass
     if record is not None:
         record["status"] = "cancelled"
         tracker = record.get("tracker")

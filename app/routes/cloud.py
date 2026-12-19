@@ -91,14 +91,16 @@ async def api_cloud_mode(request: Request):
         payload = await request.json()
     except Exception:
         return JSONResponse(status_code=400, content={"error": "JSON invalido"})
-    mode = str((payload or {}).get("mode") or "local").strip().lower()
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    mode = str(payload.get("mode") or "local").strip().lower()
     try:
         res = mgr.apply_mode(
             mode,
             eng,
             local_url,
-            remote_url=(payload or {}).get("remote_url"),
-            remote_auth=(payload or {}).get("remote_auth"),
+            remote_url=payload.get("remote_url"),
+            remote_auth=payload.get("remote_auth"),
         )
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
@@ -123,8 +125,10 @@ async def api_cloud_ensure_ready(request: Request):
         payload = await request.json()
     except Exception:
         payload = {}
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
     try:
-        idle_min = max(1, int((payload or {}).get("auto_wake_idle_min") or 5))
+        idle_min = max(1, int(payload.get("auto_wake_idle_min") or 5))
     except (TypeError, ValueError):
         idle_min = 5
 
@@ -252,7 +256,9 @@ async def api_cloud_runpod_validate(request: Request):
         payload = await request.json()
     except Exception:
         payload = {}
-    api_key = str((payload or {}).get("api_key") or mgr.config.runpod_api_key or "").strip()
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    api_key = str(payload.get("api_key") or mgr.config.runpod_api_key or "").strip()
     if not api_key:
         return JSONResponse(status_code=400, content={"error": "Ingresa tu RunPod API Key"})
     try:
@@ -260,7 +266,7 @@ async def api_cloud_runpod_validate(request: Request):
         res = await asyncio.to_thread(client.validate)
     except Exception as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
-    if (payload or {}).get("save", True):
+    if payload.get("save", True):
         mgr.save({"runpod_api_key": api_key})
     return res
 
@@ -273,10 +279,12 @@ async def api_cloud_runpod_start(request: Request):
         payload = await request.json()
     except Exception:
         payload = {}
-    api_key = str((payload or {}).get("api_key") or mgr.config.runpod_api_key or "").strip()
-    pod_id = str((payload or {}).get("pod_id") or mgr.config.runpod_pod_id or "").strip()
-    gpu_type = str((payload or {}).get("gpu_type") or mgr.config.runpod_gpu_type or DEFAULT_RUNPOD_GPU).strip()
-    create_if_missing = bool((payload or {}).get("create_if_missing", False))
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    api_key = str(payload.get("api_key") or mgr.config.runpod_api_key or "").strip()
+    pod_id = str(payload.get("pod_id") or mgr.config.runpod_pod_id or "").strip()
+    gpu_type = str(payload.get("gpu_type") or mgr.config.runpod_gpu_type or DEFAULT_RUNPOD_GPU).strip()
+    create_if_missing = bool(payload.get("create_if_missing", False))
     if not api_key:
         return JSONResponse(status_code=400, content={"error": "Configura tu RunPod API Key primero"})
     try:
@@ -329,8 +337,10 @@ async def api_cloud_probe(request: Request):
         payload = await request.json()
     except Exception:
         payload = {}
-    url = str((payload or {}).get("url") or "").strip()
-    auth = str((payload or {}).get("auth") or "").strip()
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    url = str(payload.get("url") or "").strip()
+    auth = str(payload.get("auth") or "").strip()
     if url:
         if not url.startswith(("http://", "https://")):
             return JSONResponse(status_code=400, content={"error": "URL invalida"})

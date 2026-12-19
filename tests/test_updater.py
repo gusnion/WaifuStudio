@@ -234,6 +234,53 @@ class UpdaterTests(unittest.TestCase):
         self.assertEqual(body["files_updated"], 1)
         self.assertEqual((target_root / "docs" / "macos.md").read_bytes(), b"# macos\n")
 
+    def test_security_url_repo_zip_bomb_empty_zip_and_prerelease(self) -> None:
+        from app.updater import MAX_ZIP_FILE_BYTES, _is_newer, _validate_zip_url
+
+        # BUG-03: solo repo oficial gusnion/WaifuStudio
+        self.assertTrue(_validate_zip_url("https://api.github.com/repos/gusnion/WaifuStudio/zipball/v3.2.5"))
+        self.assertTrue(_validate_zip_url("https://github.com/gusnion/WaifuStudio/archive/refs/tags/v3.2.5.zip"))
+        for bad_url in (
+            "https://github.com/attacker/evil/archive/main.zip",
+            "https://api.github.com/repos/attacker/WaifuStudio/zipball/main",
+            "https://codeload.github.com/gusnion/OtherRepo/zip/main",
+        ):
+            with self.assertRaises(ValueError):
+                _validate_zip_url(bad_url)
+
+        # BUG-21: ZIP sin archivos validos falla ANTES de crear backup
+        empty_data_dir = self.root / "empty_zip_data"
+        empty_data_dir.mkdir(parents=True, exist_ok=True)
+        only_bad = _make_zip({"WaifuStudio/data/waifu.db": b"bad", "WaifuStudio/random.exe": b"bad"})
+        with self.assertRaises(ValueError):
+            apply_local_zip(self.app_root, empty_data_dir, only_bad)
+        self.assertFalse((empty_data_dir / "backups").exists())
+
+        # BUG-03: ZIP con archivo que excede cuota descomprimida es rechazado
+        big_zip = _make_zip({"WaifuStudio/app/huge.bin": b"0" * (MAX_ZIP_FILE_BYTES + 10)})
+        with self.assertRaises(ValueError):
+            apply_local_zip(self.app_root, empty_data_dir, big_zip)
+
+        # BUG-03: streaming 413 en /api/update/apply_zip
+        cfg = EngineConfig(
+            comfy_root=self.root / "ComfyUI",
+            comfy_url="http://127.0.0.1:8288",
+            data_dir=empty_data_dir,
+        )
+        app = create_app(config=cfg)
+        client = TestClient(app)
+        with patch("app.routes.updater.MAX_ZIP_BYTES", 100):
+            r413 = client.post("/api/update/apply_zip", content=b"x" * 200)
+            self.assertEqual(r413.status_code, 413)
+        self.assertEqual(client.post("/api/update/apply", json=["not-a-dict"]).status_code, 400)
+
+        # BUG-22: pre-releases < final
+        self.assertFalse(_is_newer("v3.2.0-beta1", "3.2.0"))
+        self.assertFalse(_is_newer("v3.2.0-rc1", "3.2.0"))
+        self.assertTrue(_is_newer("3.2.0", "v3.2.0-beta1"))
+        self.assertTrue(_is_newer("v3.2.0-rc1", "v3.2.0-beta1"))
+        self.assertTrue(_is_newer("v3.2.1-beta1", "3.2.0"))
+
 
 if __name__ == "__main__":
     unittest.main()

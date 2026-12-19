@@ -57,11 +57,12 @@ def editor_installed(comfy_root: Any) -> bool:
     """
     models_root = Path(comfy_root) / "models"
     for relative in EDITOR_MODEL_FILES:
-        if (models_root / relative).is_file():
+        primary = models_root / relative
+        if primary.is_file() and primary.stat().st_size > 0:
             continue
         if relative.startswith("unet/"):
-            alias = "diffusion_models/" + relative[len("unet/") :]
-            if (models_root / alias).is_file():
+            alias = models_root / ("diffusion_models/" + relative[len("unet/") :])
+            if alias.is_file() and alias.stat().st_size > 0:
                 continue
         return False
     return True
@@ -305,6 +306,27 @@ async def api_editor_generate(request: Request, payload: dict = Body(...)) -> An
                 status_code=400, content={"error": "parent_gen_id invalido"}
             )
 
+    raw_mask_bytes: bytes | None = None
+    raw_mask_b64 = payload.get("mask_b64")
+    if raw_mask_b64 not in (None, ""):
+        if not isinstance(raw_mask_b64, str):
+            return JSONResponse(status_code=400, content={"error": "mask_b64 invalido"})
+        try:
+            raw_mask_bytes = _decode_image_b64(raw_mask_b64, "mask_b64")
+        except EngineError as exc:
+            return JSONResponse(status_code=400, content={"error": str(exc)})
+        from io import BytesIO
+        from PIL import Image
+
+        try:
+            with Image.open(BytesIO(raw_mask_bytes)) as img:
+                fmt = (img.format or "").upper()
+                img.verify()
+        except Exception:
+            return JSONResponse(status_code=400, content={"error": "mask_b64 no es un PNG valido"})
+        if fmt != "PNG":
+            return JSONResponse(status_code=400, content={"error": "mask_b64 debe ser un PNG valido"})
+
     if original_size:
         if not raw_refs:
             return JSONResponse(
@@ -337,6 +359,9 @@ async def api_editor_generate(request: Request, payload: dict = Body(...)) -> An
     input_dir = cfg.comfy_input_dir
     eng = getattr(request.app.state, "engine", None)
     ref_images = [_write_input_png(input_dir, raw, engine=eng) for raw in raw_refs]
+    mask_image: str | None = None
+    if raw_mask_bytes is not None:
+        mask_image = _write_input_png(input_dir, raw_mask_bytes, engine=eng)
     params = {
         "task": "editor",
         "mode": mode,
@@ -352,6 +377,8 @@ async def api_editor_generate(request: Request, payload: dict = Body(...)) -> An
         "license": license_state["version"],
         "license_accepted_at": license_state["accepted_at"],
     }
+    if mask_image is not None:
+        params["mask_image"] = mask_image
     if original_size:
         params["original_size"] = True
     if pose_preset:
@@ -398,6 +425,7 @@ async def api_editor_generate(request: Request, payload: dict = Body(...)) -> An
         "pose_preset": pose_preset,
         "loras": loras,
         "ref_images": ref_images,
+        "mask_image": mask_image,
         "params": dict(params),
     }
     _JOBS[gen_id] = {

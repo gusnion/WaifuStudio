@@ -22,6 +22,8 @@ from app import __version__
 from app.config import APP_ROOT, load_config
 
 MAX_ZIP_BYTES = 64 * 1024 * 1024
+MAX_ZIP_FILE_BYTES = 32 * 1024 * 1024
+MAX_ZIP_TOTAL_BYTES = 128 * 1024 * 1024
 
 GITHUB_REPO = "gusnion/WaifuStudio"
 GITHUB_LATEST_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -53,18 +55,35 @@ def _default_run(cmd: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, capture_output=True, text=True, timeout=180)
 
 
-def _parse_ver(v: str) -> tuple[int, ...]:
-    nums = [int(x) for x in re.findall(r"\d+", str(v or ""))]
-    return tuple(nums) if nums else (0,)
+def _parse_ver(v: str) -> tuple[tuple[int, ...], int, tuple[tuple[int, int | str], ...]]:
+    """Parsea version semver tolerando prefijo 'v' y sufijos pre-release (-beta1, -rc1)."""
+    s = str(v or "").strip().lstrip("vV")
+    m = re.match(r"^(\d+(?:\.\d+)*)(?:[-._+]?([a-zA-Z][\w.-]*))?$", s)
+    if not m:
+        nums = [int(x) for x in re.findall(r"\d+", s)]
+        return (tuple(nums) if nums else (0,), 1, ())
+    core = tuple(int(x) for x in m.group(1).split("."))
+    pre = (m.group(2) or "").lower()
+    if pre:
+        tokens = re.findall(r"\d+|[a-z]+", pre)
+        pre_key = tuple((0, int(t)) if t.isdigit() else (1, t) for t in tokens)
+        return (core, 0, pre_key)
+    return (core, 1, ())
 
 
 def _is_newer(latest: str, current: str) -> bool:
-    a = list(_parse_ver(latest))
-    b = list(_parse_ver(current))
+    a_core, a_final, a_pre = _parse_ver(latest)
+    b_core, b_final, b_pre = _parse_ver(current)
+    a = list(a_core)
+    b = list(b_core)
     width = max(len(a), len(b))
     a.extend([0] * (width - len(a)))
     b.extend([0] * (width - len(b)))
-    return tuple(a) > tuple(b)
+    if tuple(a) != tuple(b):
+        return tuple(a) > tuple(b)
+    if a_final != b_final:
+        return a_final > b_final
+    return a_pre > b_pre
 
 
 def _is_safe_root_file(name: str) -> bool:
@@ -163,40 +182,77 @@ def _validate_zip_url(url: str) -> str:
     clean = str(url or "").strip()
     parsed = urllib.parse.urlparse(clean)
     host = (parsed.hostname or "").lower()
-    if parsed.scheme != "https" or host not in ALLOWED_ZIP_HOSTS or not parsed.path:
-        raise ValueError("URL de actualizacion invalida: solo se permiten enlaces HTTPS de github.com")
+    path = parsed.path or ""
+    if parsed.scheme != "https" or host not in ALLOWED_ZIP_HOSTS or not path or ".." in path.split("/"):
+        raise ValueError("URL de actualizacion invalida: solo se permiten enlaces HTTPS del repo oficial en github.com")
+    low_path = path.lower()
+    repo_low = GITHUB_REPO.lower()
+    if host == "api.github.com":
+        allowed = low_path.startswith(f"/repos/{repo_low}/")
+    else:
+        allowed = low_path.startswith(f"/{repo_low}/")
+    if not allowed:
+        raise ValueError(f"URL de actualizacion invalida: solo se permiten paquetes de {GITHUB_REPO}")
     return clean
+
+
+def _safe_zip_rel_parts(info: zipfile.ZipInfo) -> tuple[str, ...] | None:
+    if info.is_dir():
+        return None
+    raw_parts = PurePosixPath(info.filename).parts
+    if not raw_parts:
+        return None
+    first = raw_parts[0]
+    if (
+        len(raw_parts) > 1
+        and first not in SAFE_CODE_DIRS
+        and not _is_safe_root_file(first)
+        and first not in ("data", "ComfyUI", "tools")
+        and not first.startswith(".venv")
+    ):
+        rel_parts = raw_parts[1:]
+    else:
+        rel_parts = raw_parts
+    if not _is_safe_rel_parts(rel_parts):
+        return None
+    return rel_parts
 
 
 def _extract_safe_zip(root: Path, zf: zipfile.ZipFile) -> int:
     root_resolved = root.resolve()
-    updated_files = 0
+    entries: list[tuple[zipfile.ZipInfo, tuple[str, ...], Path]] = []
+    declared_total = 0
     for info in zf.infolist():
-        if info.is_dir():
+        rel_parts = _safe_zip_rel_parts(info)
+        if rel_parts is None:
             continue
-        raw_parts = PurePosixPath(info.filename).parts
-        if not raw_parts:
-            continue
-        first = raw_parts[0]
-        if (
-            len(raw_parts) > 1
-            and first not in SAFE_CODE_DIRS
-            and not _is_safe_root_file(first)
-            and first not in ("data", "ComfyUI", "tools")
-            and not first.startswith(".venv")
-        ):
-            rel_parts = raw_parts[1:]
-        else:
-            rel_parts = raw_parts
-
-        if not _is_safe_rel_parts(rel_parts):
-            continue
-
         dest = (root_resolved / Path(*rel_parts)).resolve()
         if not dest.is_relative_to(root_resolved):
             continue
+        if info.file_size > MAX_ZIP_FILE_BYTES:
+            raise ValueError(f"Archivo en ZIP excede limite por archivo ({info.filename})")
+        declared_total += max(0, info.file_size)
+        if declared_total > MAX_ZIP_TOTAL_BYTES:
+            raise ValueError("El ZIP descomprimido excede el limite maximo permitido (128 MB)")
+        entries.append((info, rel_parts, dest))
+
+    updated_files = 0
+    actual_total = 0
+    for info, _rel_parts, dest in entries:
+        buf = bytearray()
+        with zf.open(info, "r") as src:
+            while True:
+                chunk = src.read(256 * 1024)
+                if not chunk:
+                    break
+                buf.extend(chunk)
+                actual_total += len(chunk)
+                if len(buf) > MAX_ZIP_FILE_BYTES:
+                    raise ValueError(f"Archivo en ZIP excede limite por archivo ({info.filename})")
+                if actual_total > MAX_ZIP_TOTAL_BYTES:
+                    raise ValueError("El ZIP descomprimido excede el limite maximo permitido (128 MB)")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(zf.read(info.filename))
+        dest.write_bytes(bytes(buf))
         updated_files += 1
     return updated_files
 
@@ -212,8 +268,11 @@ def apply_local_zip(app_root: Path, data_dir: Path, raw_zip: bytes) -> dict[str,
     except zipfile.BadZipFile as exc:
         raise ValueError("El archivo subido no es un ZIP valido") from exc
 
-    backup_dir = backup_user_state(Path(data_dir))
     with zf:
+        safe_count = sum(1 for info in zf.infolist() if _safe_zip_rel_parts(info) is not None)
+        if safe_count == 0:
+            raise ValueError("El archivo ZIP no contiene archivos validos de WaifuStudio")
+        backup_dir = backup_user_state(Path(data_dir))
         files_updated = _extract_safe_zip(Path(app_root), zf)
 
     return {
@@ -258,6 +317,8 @@ def apply_update(
     status, raw = http("GET", url, headers, 60.0)
     if not (200 <= status < 300):
         raise RuntimeError(f"Error descargando actualizacion (HTTP {status})")
+    if len(raw) > MAX_ZIP_BYTES:
+        raise RuntimeError("El paquete de actualizacion excede el limite maximo de 64 MB")
 
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))

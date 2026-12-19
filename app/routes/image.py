@@ -162,6 +162,19 @@ def _write_input_png(
     return name
 
 
+def _verify_image_bytes(raw: bytes, label: str) -> None:
+    """Verifica con PIL que los bytes correspondan a una imagen valida."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(raw)) as handle:
+            handle.verify()
+    except Exception as exc:
+        raise EngineError(f"{label} invalida; usar PNG/JPG/WebP") from exc
+
+
 def _fit_reference(raw: bytes, width: int, height: int) -> bytes:
     """Ajusta la referencia al tamano pedido (cover + recorte centrado, PNG).
 
@@ -178,6 +191,41 @@ def _fit_reference(raw: bytes, width: int, height: int) -> bytes:
             image = handle.convert("RGB")
     except Exception as exc:
         raise EngineError("referencia invalida; usar PNG/JPG/WebP") from exc
+    if image.size == (width, height):
+        return raw
+    scale = max(width / image.size[0], height / image.size[1])
+    resized = image.resize(
+        (
+            max(1, round(image.size[0] * scale)),
+            max(1, round(image.size[1] * scale)),
+        ),
+        Image.LANCZOS,
+    )
+    left = (resized.size[0] - width) // 2
+    top = (resized.size[1] - height) // 2
+    cropped = resized.crop((left, top, left + width, top + height))
+    buffer = BytesIO()
+    cropped.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def _fit_mask(raw: bytes, width: int, height: int) -> bytes:
+    """Ajusta una mascara al tamano pedido preservando canal alfa/luminancia (PNG)."""
+    from io import BytesIO
+
+    from PIL import Image
+
+    try:
+        with Image.open(BytesIO(raw)) as handle:
+            mode = handle.mode
+            if mode in ("RGBA", "LA", "L", "RGB"):
+                image = handle.copy()
+            elif "A" in mode or mode == "P":
+                image = handle.convert("RGBA")
+            else:
+                image = handle.convert("L")
+    except Exception as exc:
+        raise EngineError("mascara invalida; usar PNG/JPG/WebP") from exc
     if image.size == (width, height):
         return raw
     scale = max(width / image.size[0], height / image.size[1])
@@ -361,7 +409,46 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
         if params.get(key) is None and defaults.get(key) is not None:
             params[key] = defaults[key]
     raw_loras = payload.get("loras")
+    if raw_loras is not None and (
+        not isinstance(raw_loras, list) or any(not isinstance(it, dict) for it in raw_loras)
+    ):
+        return JSONResponse(status_code=400, content={"error": "loras invalido; usar lista de objetos"})
     loras = validate_selection([] if raw_loras is None else raw_loras)
+    raw_steps = params.get("steps")
+    if raw_steps is not None:
+        if isinstance(raw_steps, bool) or (isinstance(raw_steps, float) and not raw_steps.is_integer()):
+            return JSONResponse(status_code=400, content={"error": "steps invalido"})
+        try:
+            steps_val = int(raw_steps)
+        except (TypeError, ValueError):
+            return JSONResponse(status_code=400, content={"error": "steps invalido"})
+        if not 1 <= steps_val <= 150:
+            return JSONResponse(status_code=400, content={"error": "steps fuera de [1, 150]"})
+        params["steps"] = steps_val
+    raw_cfg = params.get("cfg")
+    if raw_cfg is not None:
+        if isinstance(raw_cfg, bool):
+            return JSONResponse(status_code=400, content={"error": "cfg invalido"})
+        try:
+            cfg_val = float(raw_cfg)
+        except (TypeError, ValueError):
+            return JSONResponse(status_code=400, content={"error": "cfg invalido"})
+        if not 0.0 <= cfg_val <= 30.0:
+            return JSONResponse(status_code=400, content={"error": "cfg fuera de [0, 30]"})
+        params["cfg"] = cfg_val
+    raw_seed = params.get("seed")
+    if raw_seed is not None:
+        if isinstance(raw_seed, bool) or (isinstance(raw_seed, float) and not raw_seed.is_integer()):
+            return JSONResponse(status_code=400, content={"error": "seed invalido"})
+        try:
+            params["seed"] = int(raw_seed)
+        except (TypeError, ValueError):
+            return JSONResponse(status_code=400, content={"error": "seed invalido"})
+    raw_batch = payload.get("batch_size", 1)
+    if raw_batch is None:
+        raw_batch = 1
+    if isinstance(raw_batch, bool) or not isinstance(raw_batch, int) or not (1 <= raw_batch <= 8):
+        return JSONResponse(status_code=400, content={"error": "batch_size invalido; usar 1..8"})
     size = payload.get("size")
     width = payload.get("width")
     height = payload.get("height")
@@ -420,7 +507,7 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
             return JSONResponse(
                 status_code=400, content={"error": "strength fuera de (0, 1]"}
             )
-    ref_image = None
+    ref_raw: bytes | None = None
     raw_b64 = payload.get("ref_image_b64")
     if raw_b64:
         if not isinstance(raw_b64, str):
@@ -431,38 +518,52 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
         if data.startswith("data:") and "," in data:
             data = data.split(",", 1)[1]
         try:
-            raw = base64.b64decode(data, validate=True)
+            ref_raw = base64.b64decode(data, validate=True)
         except (binascii.Error, ValueError):
             return JSONResponse(
                 status_code=400, content={"error": "base64 de referencia invalido"}
             )
-        if not raw:
+        if not ref_raw:
             return JSONResponse(
                 status_code=400, content={"error": "imagen de referencia vacia"}
             )
+        _verify_image_bytes(ref_raw, "referencia")
         if width is not None and height is not None:
-            raw = _fit_reference(raw, width, height)
-        input_dir = cfg.comfy_input_dir
-        eng = getattr(request.app.state, "engine", None)
-        ref_image = _write_input_png(input_dir, raw, engine=eng)
-    if ref_image is not None and strength is None:
-        strength = DEFAULT_STRENGTH
-    mask_image = None
+            ref_raw = _fit_reference(ref_raw, width, height)
+
+    mask_raw: bytes | None = None
     raw_mask_b64 = payload.get("mask_b64")
-    if ref_image is not None and raw_mask_b64:
+    if ref_raw is not None and raw_mask_b64:
         if not isinstance(raw_mask_b64, str):
             return JSONResponse(status_code=400, content={"error": "mask_b64 invalido"})
         mask_raw = _decode_image_b64(raw_mask_b64, "mask_b64")
+        _verify_image_bytes(mask_raw, "mascara")
         if width is not None and height is not None:
-            mask_raw = _fit_reference(mask_raw, width, height)
-        input_dir = cfg.comfy_input_dir
-        eng = getattr(request.app.state, "engine", None)
-        mask_image = _write_input_png(input_dir, mask_raw, engine=eng)
-    raw_batch = payload.get("batch_size", 1)
-    if raw_batch is None:
-        raw_batch = 1
-    if isinstance(raw_batch, bool) or not isinstance(raw_batch, int) or not (1 <= raw_batch <= 4):
-        return JSONResponse(status_code=400, content={"error": "batch_size invalido; usar 1..4"})
+            mask_raw = _fit_mask(mask_raw, width, height)
+
+    input_dir = cfg.comfy_input_dir
+    eng = getattr(request.app.state, "engine", None)
+    written_temp_paths: list[Any] = []
+    ref_image = None
+    mask_image = None
+    try:
+        if ref_raw is not None:
+            ref_image = _write_input_png(input_dir, ref_raw, engine=eng)
+            if not (eng is not None and getattr(eng, "is_remote", False)):
+                written_temp_paths.append(input_dir / ref_image)
+        if ref_image is not None and strength is None:
+            strength = DEFAULT_STRENGTH
+        if mask_raw is not None:
+            mask_image = _write_input_png(input_dir, mask_raw, engine=eng)
+            if not (eng is not None and getattr(eng, "is_remote", False)):
+                written_temp_paths.append(input_dir / mask_image)
+    except Exception:
+        for tmp_path in written_temp_paths:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
 
     stored_params = dict(params)
     stored_params["preprompt"] = preprompt
@@ -475,36 +576,45 @@ async def api_generate(request: Request, payload: dict = Body(...)) -> Any:
     job_ids: list[str] = []
     gen_ids: list[int] = []
 
-    for idx in range(raw_batch):
-        item_params = dict(params)
-        item_stored = dict(stored_params)
-        if idx > 0:
-            if isinstance(item_params.get("seed"), int):
-                item_params["seed"] = item_params["seed"] + idx
-                item_stored["seed"] = item_params["seed"]
-        gen_id = st.add(entry.id, prompt.strip(), negative, item_stored)
-        job = {
-            "gen_id": gen_id,
-            "model_id": entry.id,
-            "prompt": prompt.strip(),
-            "negative": negative,
-            "preprompt": preprompt,
-            "params": item_params,
-            "loras": loras,
-            "ref_image": ref_image,
-            "mask_image": mask_image,
-            "strength": strength,
-        }
-        _JOBS[gen_id] = {
-            "prompt_id": None,
-            "tracker": None,
-            "status": "queued",
-            "engine": None,
-        }
-        job_id = queue.submit(job)
-        request.app.state.jobs[job_id] = job
-        job_ids.append(job_id)
-        gen_ids.append(gen_id)
+    try:
+        for idx in range(raw_batch):
+            item_params = dict(params)
+            item_stored = dict(stored_params)
+            if idx > 0:
+                if isinstance(item_params.get("seed"), int):
+                    item_params["seed"] = item_params["seed"] + idx
+                    item_stored["seed"] = item_params["seed"]
+            gen_id = st.add(entry.id, prompt.strip(), negative, item_stored)
+            job = {
+                "gen_id": gen_id,
+                "model_id": entry.id,
+                "prompt": prompt.strip(),
+                "negative": negative,
+                "preprompt": preprompt,
+                "params": item_params,
+                "loras": loras,
+                "ref_image": ref_image,
+                "mask_image": mask_image,
+                "strength": strength,
+            }
+            _JOBS[gen_id] = {
+                "prompt_id": None,
+                "tracker": None,
+                "status": "queued",
+                "engine": None,
+            }
+            job_id = queue.submit(job)
+            request.app.state.jobs[job_id] = job
+            job_ids.append(job_id)
+            gen_ids.append(gen_id)
+    except Exception:
+        if not job_ids:
+            for tmp_path in written_temp_paths:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        raise
 
     if "batch_size" not in payload or raw_batch == 1:
         return {"job_id": job_ids[0]}

@@ -111,7 +111,7 @@ export function initThemeToggle() {
 }
 
 export function getActiveTab() {
-  const tabs = ["image", "video", "editor", "timeline", "upscaler", "gallery", "guide", "test"];
+  const tabs = ["image", "video", "editor", "audio", "oc", "timeline", "upscaler", "gallery", "guide", "addons", "test"];
   for (const t of tabs) {
     const el = $(`panel-${t}`);
     if (el && el.classList.contains("active")) {

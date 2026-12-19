@@ -47,9 +47,11 @@ async def api_hub_config_put(request: Request):
         payload = await request.json()
     except Exception:
         return JSONResponse(status_code=400, content={"error": "JSON invalido"})
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
     res = _hub(request).save_tokens(
-        hf_token=(payload or {}).get("hf_token"),
-        civitai_api_key=(payload or {}).get("civitai_api_key"),
+        hf_token=payload.get("hf_token"),
+        civitai_api_key=payload.get("civitai_api_key"),
     )
     return {"ok": True, **res}
 
@@ -207,10 +209,17 @@ async def api_hub_install(request: Request):
         payload = await request.json()
     except Exception:
         return JSONResponse(status_code=400, content={"error": "JSON invalido"})
-    pack_id = str((payload or {}).get("pack_id") or "").strip()
-    files = (payload or {}).get("files") or []
-    label = str((payload or {}).get("label") or pack_id or "Modelo").strip()
-    target = str((payload or {}).get("target") or "auto").strip().lower()
+    if not isinstance(payload, dict):
+        return JSONResponse(status_code=400, content={"error": "Se esperaba objeto JSON"})
+    pack_id = str(payload.get("pack_id") or "").strip()
+    raw_files = payload.get("files")
+    if raw_files is not None and not isinstance(raw_files, list):
+        return JSONResponse(status_code=400, content={"error": "files debe ser una lista"})
+    files = raw_files if isinstance(raw_files, list) else []
+    if any(not isinstance(it, dict) for it in files):
+        return JSONResponse(status_code=400, content={"error": "Cada elemento de files debe ser un objeto JSON"})
+    label = str(payload.get("label") or pack_id or "Modelo").strip()
+    target = str(payload.get("target") or "auto").strip().lower()
 
     if pack_id and not files:
         pack = next((p for p in FEATURED_PACKS if p["id"] == pack_id), None) or next(
@@ -289,7 +298,7 @@ async def api_hub_delete(request: Request):
         if not pack:
             return JSONResponse(status_code=404, content={"error": f"Pack no encontrado: {pack_id}"})
         files = pack["files"]
-    if not isinstance(files, list) or not files:
+    if not isinstance(files, list) or not files or any(not isinstance(it, dict) for it in files):
         return JSONResponse(status_code=400, content={"error": "Indica pack_id o files"})
     try:
         res = _hub(request).delete_files(files)

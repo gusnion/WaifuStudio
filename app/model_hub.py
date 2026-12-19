@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shlex
 import shutil
+import struct
 import subprocess
 import threading
 import urllib.error
@@ -24,6 +27,111 @@ SUPPORTED_CIVITAI_BASES = (
     "Anima",
     "Wan Video",
 )
+
+ALLOWED_MODEL_SUBDIRS = frozenset({
+    "checkpoints",
+    "diffusion_models",
+    "unet",
+    "loras",
+    "vae",
+    "text_encoders",
+    "clip",
+    "clip_projections",
+    "upscale_models",
+    "llm",
+    "vdn",
+    "controlnet",
+    "embeddings",
+    "ipadapter",
+    "style_models",
+})
+ALLOWED_MODEL_EXTENSIONS = frozenset({".safetensors", ".gguf", ".ckpt", ".pth", ".pt", ".bin"})
+_MAX_META_HEADER_BYTES = 2 * 1024 * 1024
+_VIDEO_MODEL_RE = re.compile(
+    r"(?:^|[_\-\s./])(wan(?:\d+(?:\.\d+)?)?|minimax|h3|vdn|ltx|hunyuan)(?:$|[_\-\s./])",
+    re.IGNORECASE,
+)
+_EDITOR_MODEL_RE = re.compile(
+    r"(?:^|[_\-\s./])(qwen[_\-]image|edit|flux[_\-]2|kontext|inpaint)(?:$|[_\-\s./])",
+    re.IGNORECASE,
+)
+
+
+def _auth_host_matches(url: str, expected_domain: str) -> bool:
+    """Devuelve True solo si la URL es HTTPS y pertenece exactamente a expected_domain o subdominio."""
+    try:
+        parsed = urllib.parse.urlparse(str(url or "").strip())
+    except ValueError:
+        return False
+    if parsed.scheme != "https":
+        return False
+    host = (parsed.hostname or "").lower()
+    domain = expected_domain.lower().lstrip(".")
+    return host == domain or host.endswith("." + domain)
+
+
+def _validate_model_target(subdir: str, filename: str) -> tuple[str, str]:
+    """Valida subdir (allowlist sin '..') y filename (basename limpio + extension permitida)."""
+    raw_sub = str(subdir if subdir is not None else "").replace("\\", "/").strip()
+    clean_sub = raw_sub.strip("/")
+    if not clean_sub or "\x00" in clean_sub:
+        raise ValueError(f"subdir invalido: {subdir!r}")
+    parts = clean_sub.split("/")
+    if any(p in ("", ".", "..") or p.startswith("-") for p in parts):
+        raise ValueError(f"subdir invalido: {subdir!r}")
+    if parts[0].lower() not in ALLOWED_MODEL_SUBDIRS:
+        raise ValueError(f"subdir no permitido: {parts[0]!r}")
+
+    raw_name = str(filename if filename is not None else "").strip()
+    clean_name = Path(raw_name).name
+    if (
+        not raw_name
+        or "\x00" in raw_name
+        or "/" in raw_name
+        or "\\" in raw_name
+        or raw_name != clean_name
+        or clean_name in (".", "..")
+        or clean_name.startswith("-")
+    ):
+        raise ValueError(f"filename invalido: {filename!r}")
+    ext = Path(clean_name).suffix.lower()
+    if ext not in ALLOWED_MODEL_EXTENSIONS:
+        raise ValueError(f"Extension de modelo no permitida: {ext or clean_name!r}")
+    return clean_sub, clean_name
+
+
+def _is_diffusion_models_subdir(subdir: str) -> bool:
+    low_sub = str(subdir or "").replace("\\", "/").strip("/").lower()
+    return low_sub == "diffusion_models" or low_sub.startswith("diffusion_models/")
+
+
+def _is_anima_by_metadata(path: Path) -> bool:
+    """Detecta arquitectura Anima leyendo solo __metadata__ de un .safetensors."""
+    if path.suffix.lower() != ".safetensors" or not path.is_file():
+        return False
+    try:
+        with path.open("rb") as handle:
+            raw8 = handle.read(8)
+            if len(raw8) < 8:
+                return False
+            (hlen,) = struct.unpack("<Q", raw8)
+            if hlen == 0 or hlen > _MAX_META_HEADER_BYTES:
+                return False
+            body = handle.read(hlen)
+            if len(body) < hlen:
+                return False
+        hdr = json.loads(body.decode("utf-8", "replace"))
+        if not isinstance(hdr, dict):
+            return False
+        meta = hdr.get("__metadata__")
+        if not isinstance(meta, dict):
+            return False
+        arch = str(meta.get("modelspec.architecture") or "").lower()
+        base = str(meta.get("ss_base_model_version") or "").lower()
+        return "anima" in arch or "anima" in base
+    except (OSError, ValueError, struct.error):
+        return False
+
 
 ANIMA_COMPANION_FILES: list[dict[str, str]] = [
     {
@@ -117,7 +225,7 @@ FEATURED_PACKS: list[dict[str, Any]] = [
     },
     {
         "id": "realesrgan-x2",
-        "name": "RealESRGAN x2plus (Upscaler)",
+        "name": "RealESRGAN x2 (Upscaler)",
         "family": "upscale",
         "source": "huggingface",
         "repo": "ai-forever/Real-ESRGAN",
@@ -126,7 +234,7 @@ FEATURED_PACKS: list[dict[str, Any]] = [
         "description": "Escalador rapido x2 para imagenes y video.",
         "files": [
             {
-                "filename": "RealESRGAN_x2plus.pth",
+                "filename": "RealESRGAN_x2.pth",
                 "subdir": "upscale_models",
                 "url": "https://huggingface.co/ai-forever/Real-ESRGAN/resolve/main/RealESRGAN_x2.pth",
             }
@@ -151,13 +259,13 @@ FEATURED_PACKS: list[dict[str, Any]] = [
     },
     {
         "id": "wan22-i2v-aio",
-        "name": "Wan 2.2 I2V Rapid (Vídeo 12 GB)",
+        "name": "Wan 2.1/2.2 VAE (Dependencia Vídeo · 0.25 GB)",
         "family": "wan",
         "source": "huggingface",
-        "repo": "Phr00t/WAN2.2-14B-Rapid-AllInOne",
-        "size_gb": 15.2,
-        "min_vram_gb": 12.0,
-        "description": "Motor de vídeo imagen-a-vídeo rápido optimizado para GPUs de 12-24 GB VRAM.",
+        "repo": "Comfy-Org/Wan_2.1_ComfyUI_repackaged",
+        "size_gb": 0.25,
+        "min_vram_gb": 8.0,
+        "description": "VAE oficial compartido requerido por los modelos de vídeo Wan 2.1 y Wan 2.2.",
         "files": [
             {
                 "filename": "wan_2.1_vae.safetensors",
@@ -513,11 +621,11 @@ class ModelHub:
         if not clean_q:
             cat = str(category or "all").strip().lower()
             if cat == "editor":
-                clean_q = "qwen-image OR flux-2 edit"
+                clean_q = "qwen-image"
             elif cat == "video":
-                clean_q = "minimax-h3 OR wan2.2"
+                clean_q = "wan2.2"
             elif cat == "imagen":
-                clean_q = "anima OR sdxl anime"
+                clean_q = "sdxl anime"
             else:
                 clean_q = "sdxl anime"
         url = "https://huggingface.co/api/models?" + urllib.parse.urlencode(
@@ -673,14 +781,19 @@ class ModelHub:
         """Añade dependencias obligatorias faltantes (p. ej. TE + VAE para modelos Anima)."""
         expanded = list(files)
         existing_names = {Path(str(it.get("filename") or "")).name.lower() for it in expanded}
-        needs_anima = any(
-            str(it.get("subdir") or "").strip().strip("/\\") == "diffusion_models"
-            and (
-                "anima" in Path(str(it.get("filename") or "")).name.lower()
-                or "anima" in (label or "").lower()
-            )
-            for it in expanded
-        )
+        needs_anima = False
+        for it in expanded:
+            sub = str(it.get("subdir") or "")
+            if not _is_diffusion_models_subdir(sub):
+                continue
+            fname = Path(str(it.get("filename") or "")).name
+            if "anima" in fname.lower() or "anima" in (label or "").lower():
+                needs_anima = True
+                break
+            resolved = self.resolve_installed_file(sub, fname)
+            if resolved is not None and _is_anima_by_metadata(resolved):
+                needs_anima = True
+                break
         if needs_anima:
             for dep in ANIMA_COMPANION_FILES:
                 dep_name = dep["filename"]
@@ -700,9 +813,26 @@ class ModelHub:
         gcp_cfg: dict[str, Any] | None = None,
         label: str = "Modelo",
     ) -> dict[str, Any]:
-        if not files:
+        if not isinstance(files, list) or not files:
             raise ValueError("Lista de archivos vacia")
-        files = self.expand_with_dependencies(files, target=target, label=label)
+        validated_files: list[dict[str, str]] = []
+        for item in files:
+            if not isinstance(item, dict):
+                raise ValueError(f"Elemento de archivo invalido: {item!r}")
+            clean_sub, clean_name = _validate_model_target(
+                str(item.get("subdir") or "checkpoints"),
+                str(item.get("filename") or ""),
+            )
+            url = str(item.get("url") or "").strip()
+            parsed = urllib.parse.urlparse(url)
+            if parsed.scheme not in ("http", "https") or not parsed.netloc:
+                raise ValueError(f"URL invalida: {url!r}")
+            validated_files.append({
+                "filename": clean_name,
+                "subdir": clean_sub,
+                "url": url,
+            })
+        files = self.expand_with_dependencies(validated_files, target=target, label=label)
         job_id = uuid.uuid4().hex[:12]
         rec: dict[str, Any] = {
             "id": job_id,
@@ -730,10 +860,12 @@ class ModelHub:
             tokens = self.load_tokens()
             try:
                 for idx, item in enumerate(files):
-                    fname = Path(str(item.get("filename") or "")).name
-                    subdir = str(item.get("subdir") or "checkpoints").strip().strip("/\\")
+                    subdir, fname = _validate_model_target(
+                        str(item.get("subdir") or "checkpoints"),
+                        str(item.get("filename") or ""),
+                    )
                     url = str(item.get("url") or "").strip()
-                    if not fname or not url.startswith(("http://", "https://")):
+                    if not url.startswith(("http://", "https://")):
                         raise ValueError(f"Archivo o URL invalida: {item!r}")
                     with self._lock:
                         rec["current_file"] = fname
@@ -766,15 +898,16 @@ class ModelHub:
         tokens: dict[str, str],
         progress_cb: Callable[[int, int], None] | None = None,
     ) -> None:
-        dest_dir = (self.models_root / subdir).resolve()
+        clean_sub, clean_name = _validate_model_target(subdir, filename)
+        dest_dir = (self.models_root / clean_sub).resolve()
         if not dest_dir.is_relative_to(self.models_root.resolve()):
             raise ValueError(f"subdir invalido: {subdir!r}")
         dest_dir.mkdir(parents=True, exist_ok=True)
-        dest = dest_dir / filename
+        dest = dest_dir / clean_name
         req = urllib.request.Request(url, headers={"User-Agent": "WaifuStudio/3.0"})
-        if "huggingface.co" in url and tokens["hf_token"]:
+        if _auth_host_matches(url, "huggingface.co") and tokens["hf_token"]:
             req.add_header("Authorization", f"Bearer {tokens['hf_token']}")
-        elif "civitai.com" in url and tokens["civitai_api_key"]:
+        elif _auth_host_matches(url, "civitai.com") and tokens["civitai_api_key"]:
             req.add_header("Authorization", f"Bearer {tokens['civitai_api_key']}")
         tmp = dest.with_suffix(dest.suffix + ".part")
         opener = urllib.request.build_opener(_StripAuthRedirectHandler)
@@ -801,6 +934,10 @@ class ModelHub:
         tokens: dict[str, str],
         gcp_cfg: dict[str, Any],
     ) -> None:
+        clean_sub, clean_name = _validate_model_target(subdir, filename)
+        parsed = urllib.parse.urlparse(str(url or "").strip())
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(f"URL invalida: {url!r}")
         gcloud = shutil.which("gcloud") or str(Path.home() / ".local" / "bin" / "gcloud")
         project = str(gcp_cfg.get("project_id") or "").strip()
         zone = str(gcp_cfg.get("zone") or "").strip()
@@ -808,17 +945,19 @@ class ModelHub:
         if not (project and zone and instance):
             raise RuntimeError("Configura Proyecto, Zona e Instancia GCP antes de descargar en la nube")
         auth_arg = ""
-        if "huggingface.co" in url and tokens["hf_token"]:
-            auth_arg = f"-H 'Authorization: Bearer {tokens['hf_token']}'"
-        elif "civitai.com" in url and tokens["civitai_api_key"]:
-            auth_arg = f"-H 'Authorization: Bearer {tokens['civitai_api_key']}'"
+        if _auth_host_matches(url, "huggingface.co") and tokens["hf_token"]:
+            auth_arg = f"-H {shlex.quote('Authorization: Bearer ' + tokens['hf_token'])}"
+        elif _auth_host_matches(url, "civitai.com") and tokens["civitai_api_key"]:
+            auth_arg = f"-H {shlex.quote('Authorization: Bearer ' + tokens['civitai_api_key'])}"
+        remote_dir = f"/opt/waifu-cloud/ComfyUI/models/{clean_sub}"
+        remote_out = f"{remote_dir}/{clean_name}"
         remote_cmd = (
             f"set -euo pipefail; "
             f"sudo systemctl stop waifu-idle-shutdown.timer 2>/dev/null || true; "
             f"trap 'sudo date +%s | sudo tee /var/run/waifu-last-active >/dev/null 2>&1 || true; "
             f"sudo systemctl start waifu-idle-shutdown.timer 2>/dev/null || true' EXIT; "
-            f"sudo mkdir -p '/opt/waifu-cloud/ComfyUI/models/{subdir}'; "
-            f"sudo curl -fSL -C - {auth_arg} -o '/opt/waifu-cloud/ComfyUI/models/{subdir}/{filename}' '{url}'"
+            f"sudo mkdir -p {shlex.quote(remote_dir)}; "
+            f"sudo curl -fSL -C - {auth_arg} -o {shlex.quote(remote_out)} {shlex.quote(url)}"
         )
         proc = subprocess.run(
             [gcloud, "compute", "ssh", instance, f"--zone={zone}", f"--project={project}", "--quiet", "--", remote_cmd],
@@ -850,7 +989,7 @@ class ModelHub:
             try:
                 root_res = root.resolve()
                 cand = (root_res / clean_sub / clean_name).resolve()
-                if cand.is_relative_to(root_res) and cand.is_file():
+                if cand.is_relative_to(root_res) and cand.is_file() and cand.stat().st_size > 0:
                     return cand
             except OSError:
                 continue
@@ -868,23 +1007,26 @@ class ModelHub:
         )
 
     def delete_files(self, files: list[dict[str, str]]) -> dict[str, Any]:
-        if not files:
+        if not isinstance(files, list) or not files:
             raise ValueError("Lista de archivos vacia")
         root_res = self.models_root.resolve()
         deleted = 0
         for item in files:
-            clean_sub = str(item.get("subdir") or "").strip().strip("/\\")
+            if not isinstance(item, dict):
+                raise ValueError(f"Ruta de modelo invalida: {item!r}")
+            clean_sub = str(item.get("subdir") or "").replace("\\", "/").strip().strip("/")
             raw_name = str(item.get("filename") or "").strip()
             clean_name = Path(raw_name).name
             if (
-                not clean_sub
-                or not clean_name
+                not clean_name
+                or "/" in raw_name
+                or "\\" in raw_name
                 or raw_name != clean_name
                 or clean_name in (".", "..")
-                or ".." in Path(clean_sub).parts
+                or (clean_sub and ".." in clean_sub.split("/"))
             ):
                 raise ValueError(f"Ruta de modelo invalida: {item!r}")
-            dest = (root_res / clean_sub / clean_name).resolve()
+            dest = (root_res / clean_sub / clean_name).resolve() if clean_sub else (root_res / clean_name).resolve()
             if not dest.is_relative_to(root_res):
                 raise ValueError(f"Ruta fuera de models: {clean_sub}/{clean_name}")
             if dest.is_file():
@@ -904,9 +1046,9 @@ class ModelHub:
         top = low_sub.split("/")[0] if low_sub else ""
         if top in ("vae", "text_encoders", "clip_projections", "clip"):
             return "dependencias"
-        if any(k in low_name for k in ("wan", "minimax", "h3", "vdn", "ltx", "hunyuan")) or top == "vdn":
+        if _VIDEO_MODEL_RE.search(low_name) or top == "vdn":
             return "video"
-        if any(k in low_name for k in ("qwen_image", "qwen-image", "edit", "flux-2", "kontext", "inpaint")):
+        if _EDITOR_MODEL_RE.search(low_name):
             return "editor"
         if top == "llm":
             return "llm"
@@ -918,9 +1060,15 @@ class ModelHub:
 
     def missing_dependencies_for(self, subdir: str, filename: str) -> list[dict[str, str]]:
         """Devuelve la lista de dependencias obligatorias faltantes para un modelo instalado."""
-        low_sub = subdir.replace("\\", "/").strip("/").lower()
+        if not _is_diffusion_models_subdir(subdir):
+            return []
         low_name = filename.lower()
-        if low_sub == "diffusion_models" and "anima" in low_name:
+        is_anima = "anima" in low_name
+        if not is_anima:
+            resolved = self.resolve_installed_file(subdir, filename)
+            if resolved is not None and _is_anima_by_metadata(resolved):
+                is_anima = True
+        if is_anima:
             return [
                 dict(dep)
                 for dep in ANIMA_COMPANION_FILES

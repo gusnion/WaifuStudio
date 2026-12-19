@@ -386,7 +386,7 @@ def concat_wavs_crossfade(
             str(output_wav),
         ])
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
         raise EngineError(f"Error de FFmpeg al concatenar audio con crossfade: {proc.stderr.strip()}")
 
@@ -556,7 +556,7 @@ def extract_48k_wav(temp_video: Path, output_wav: Path, ffmpeg_bin: str | Path |
         "-ar", str(AUDIO_TARGET_SAMPLE_RATE),
         str(output_wav),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
         raise EngineError(f"Error de FFmpeg al extraer WAV 48 kHz: {proc.stderr.strip()}")
 
@@ -609,7 +609,7 @@ def mux_video_audio(
             str(output_mp4),
         ]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
         raise EngineError(f"Error de FFmpeg al ensamblar MP4 con audio: {proc.stderr.strip()}")
 
@@ -636,7 +636,7 @@ def mix_audio_stems(
         "-ar", str(sample_rate),
         str(output_wav),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
         raise EngineError(f"Error de FFmpeg al mezclar audio: {proc.stderr.strip()}")
 
@@ -664,7 +664,7 @@ def mux_video_mixed_audio(
         "-shortest",
         str(output_mp4),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
+    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
     if proc.returncode != 0:
         raise EngineError(f"Error de FFmpeg al muxear vídeo con audio mezclado: {proc.stderr.strip()}")
 

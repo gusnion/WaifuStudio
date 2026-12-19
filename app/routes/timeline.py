@@ -54,9 +54,11 @@ async def api_timeline_upload_media(request: Request) -> Any:
     if "," in raw_b64:
         raw_b64 = raw_b64.split(",", 1)[1]
     try:
-        raw = base64.b64decode(raw_b64)
+        raw = base64.b64decode(raw_b64, validate=True)
     except Exception as exc:
         raise EngineError(f"base64 invalido: {exc}") from exc
+    if len(raw) > 100 * 1024 * 1024:
+        raise EngineError("archivo multimedia demasiado grande (max 100 MB)")
     ext = Path(filename).suffix.lower()
     entry = MEDIA_EXTENSIONS.get(ext)
     if entry is None:
@@ -236,9 +238,11 @@ async def api_timeline_upload_audio(request: Request) -> Any:
         if "," in b64:
             b64 = b64.split(",", 1)[1]
         try:
-            file_bytes = base64.b64decode(b64)
+            file_bytes = base64.b64decode(b64, validate=True)
         except Exception as exc:
             raise EngineError(f"base64 invalido: {exc}") from exc
+    if len(file_bytes) > 50 * 1024 * 1024:
+        raise EngineError("archivo de audio demasiado grande (max 50 MB)")
 
     ext = Path(filename).suffix.lower()
     if ext not in AUDIO_EXTENSIONS:

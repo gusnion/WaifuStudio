@@ -286,11 +286,12 @@ class ModelHubTests(unittest.TestCase):
         self.assertEqual(r_ed.status_code, 200)
         self.assertEqual([x["filename"] for x in r_ed.json()["items"]], ["qwen_image_2.1_fp8.safetensors"])
 
-        # Busqueda inteligente HF por ambito
+        # Busqueda inteligente HF por ambito (sin operador OR)
         client.get("/api/hub/search?source=huggingface&category=editor")
         client.get("/api/hub/search?source=huggingface&category=video")
         self.assertTrue(any("qwen-image" in u for u in captured_urls))
-        self.assertTrue(any("minimax-h3" in u for u in captured_urls))
+        self.assertTrue(any("wan2.2" in u for u in captured_urls))
+        self.assertFalse(any("OR" in u for u in captured_urls))
 
     def test_anima_auto_dependencies_and_friendly_engine_error(self) -> None:
         from app.engine import ComfyEngine
@@ -345,6 +346,103 @@ class ModelHubTests(unittest.TestCase):
         msg = ComfyEngine._error_detail(raw_err)
         self.assertIn("qwen_image_vae.safetensors", msg)
         self.assertIn("Anima", msg)
+
+    def test_security_validation_and_regressions(self) -> None:
+        from unittest.mock import patch
+        import subprocess
+        from app.model_hub import FEATURED_PACKS, _auth_host_matches, _validate_model_target
+
+        # BUG-02: validacion estricta de host HTTPS para tokens
+        self.assertTrue(_auth_host_matches("https://huggingface.co/repo/file.safetensors", "huggingface.co"))
+        self.assertTrue(_auth_host_matches("https://cdn.huggingface.co/file.safetensors", "huggingface.co"))
+        self.assertFalse(_auth_host_matches("http://huggingface.co/file.safetensors", "huggingface.co"))
+        self.assertFalse(_auth_host_matches("https://evil.example/?next=huggingface.co", "huggingface.co"))
+        self.assertFalse(_auth_host_matches("https://evil-huggingface.co/file.safetensors", "huggingface.co"))
+        self.assertTrue(_auth_host_matches("https://civitai.com/api/download/models/1", "civitai.com"))
+        self.assertFalse(_auth_host_matches("https://civitai.com.evil.example/x", "civitai.com"))
+
+        # BUG-01 & BUG-11: allowlist subdir + extension + shlex.quote en GCP
+        self.assertEqual(_validate_model_target("checkpoints/anime", "model.safetensors"), ("checkpoints/anime", "model.safetensors"))
+        for bad_sub, bad_name in (
+            ("../data", "m.safetensors"),
+            ("checkpoints/../data", "m.safetensors"),
+            ("unknown_dir", "m.safetensors"),
+            ("checkpoints", "evil.sh"),
+            ("checkpoints", "a;rm -rf /.safetensors"),
+            ("checkpoints", "../m.safetensors"),
+        ):
+            if bad_name == "a;rm -rf /.safetensors":
+                with self.assertRaises(ValueError):
+                    _validate_model_target(bad_sub, bad_name)
+            else:
+                with self.assertRaises(ValueError):
+                    _validate_model_target(bad_sub, bad_name)
+
+        hub = ModelHub(self.cfg.data_dir, self.cfg.comfy_models_dir)
+        captured_cmds: list[list[str]] = []
+
+        def fake_run(cmd, capture_output, text, timeout):
+            captured_cmds.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+
+        with patch("app.model_hub.subprocess.run", side_effect=fake_run):
+            hub._download_on_gcp(
+                "https://huggingface.co/org/repo/resolve/main/m.safetensors?a=1&b=2",
+                "checkpoints",
+                "m.safetensors",
+                {"hf_token": "hf_abc'def", "civitai_api_key": ""},
+                {"project_id": "p", "zone": "z", "instance_name": "vm"},
+            )
+        remote_cmd = captured_cmds[0][-1]
+        self.assertIn("-o /opt/waifu-cloud/ComfyUI/models/checkpoints/m.safetensors", remote_cmd)
+        self.assertIn("'https://huggingface.co/org/repo/resolve/main/m.safetensors?a=1&b=2'", remote_cmd)
+        self.assertIn("'Authorization: Bearer hf_abc'\"'\"'def'", remote_cmd)
+
+        # BUG-06 & BUG-07: FEATURED_PACKS honestos
+        by_pack = {p["id"]: p for p in FEATURED_PACKS}
+        self.assertEqual(by_pack["realesrgan-x2"]["files"][0]["filename"], "RealESRGAN_x2.pth")
+        self.assertEqual(by_pack["wan22-i2v-aio"]["size_gb"], 0.25)
+        self.assertEqual(by_pack["wan22-i2v-aio"]["min_vram_gb"], 8.0)
+
+        # BUG-09: archivos de 0 bytes NO se consideran instalados
+        ckpt_dir = self.cfg.comfy_models_dir / "checkpoints"
+        ckpt_dir.mkdir(parents=True, exist_ok=True)
+        (ckpt_dir / "empty.safetensors").write_bytes(b"")
+        self.assertFalse(hub.is_file_installed("checkpoints", "empty.safetensors"))
+
+        # BUG-14: subrutas diffusion_models + deteccion Case-Insensitive
+        self.assertTrue(len(hub.missing_dependencies_for("Diffusion_Models/anime", "my_anima_v1.safetensors")) == 2)
+
+        # BUG-15: borrar archivo suelto en raiz de models/
+        self.cfg.comfy_models_dir.mkdir(parents=True, exist_ok=True)
+        loose = self.cfg.comfy_models_dir / "loose.safetensors"
+        loose.write_bytes(b"DATA")
+        del_res = hub.delete_files([{"subdir": "", "filename": "loose.safetensors"}])
+        self.assertEqual(del_res["deleted"], 1)
+        self.assertFalse(loose.exists())
+
+        # BUG-20: sin falsos positivos de palabra parcial
+        self.assertEqual(ModelHub._classify_installed_model("checkpoints", "taiwan_anime_mix.safetensors"), "imagen")
+        self.assertEqual(ModelHub._classify_installed_model("checkpoints", "swan_lake_xl.safetensors"), "imagen")
+        self.assertEqual(ModelHub._classify_installed_model("diffusion_models", "wan22_rapid.safetensors"), "video")
+
+        # BUG-08 & BUG-11: validacion HTTP 400 sincrona antes de crear job
+        app = create_app(config=self.cfg)
+        app.state.model_hub = hub
+        client = TestClient(app)
+        self.assertEqual(client.post("/api/hub/install", json=[]).status_code, 400)
+        self.assertEqual(client.post("/api/hub/install", json={"files": "bad"}).status_code, 400)
+        self.assertEqual(client.post("/api/hub/install", json={"files": ["bad"]}).status_code, 400)
+        self.assertEqual(
+            client.post("/api/hub/install", json={"files": [{"subdir": "../x", "filename": "a.safetensors", "url": "https://huggingface.co/a"}]}).status_code,
+            400,
+        )
+        self.assertEqual(
+            client.post("/api/hub/install", json={"files": [{"subdir": "checkpoints", "filename": "a.sh", "url": "https://huggingface.co/a"}]}).status_code,
+            400,
+        )
+        self.assertEqual(client.put("/api/hub/config", json=["bad"]).status_code, 400)
+        self.assertEqual(client.post("/api/cloud/mode", json=["bad"]).status_code, 400)
 
 
 if __name__ == "__main__":

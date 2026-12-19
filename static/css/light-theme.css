@@ -350,7 +350,10 @@ html[data-theme="light"] .tooltip-popover {
 }
 
 .tab-canonical-layout .generate-row .primary:disabled {
-  border-color: color-mix(in srgb, var(--border) 85%, var(--accent));
+  background: var(--panel-2);
+  border-color: var(--border);
+  color: var(--muted);
+  opacity: 0.85;
   box-shadow: none;
   filter: none;
 }
@@ -371,7 +374,10 @@ html[data-theme="light"] .tab-canonical-layout .generate-row .primary:hover:not(
 }
 
 html[data-theme="light"] .tab-canonical-layout .generate-row .primary:disabled {
+  background: var(--panel-2);
   border-color: var(--border);
+  color: var(--text);
+  opacity: 0.65;
   box-shadow: none;
 }
 

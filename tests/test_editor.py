@@ -1029,6 +1029,60 @@ class EditorRouteFeaturesTests(unittest.TestCase):
                 self.assertEqual(res_bad.status_code, 400)
                 self.assertIn("parent_gen_id", res_bad.json().get("error", ""))
 
+    def test_editor_mask_b64_and_zero_byte_installed_guard(self) -> None:
+        import base64
+        from io import BytesIO
+        from PIL import Image
+        from app.editor import prepare_editor_graph
+        from app.routes.editor import EDITOR_MODEL_FILES, editor_installed
+
+        # BUG-09: archivos de 0 bytes NO se consideran instalados
+        empty_comfy = self.root / "empty_editor_comfy"
+        for rel in EDITOR_MODEL_FILES:
+            p = empty_comfy / "models" / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(b"")
+        self.assertFalse(editor_installed(empty_comfy))
+
+        # BUG-04: prepare_editor_graph aplica mascara cuando se pasa mask_image
+        base_graph = json.loads(
+            (Path(__file__).resolve().parent.parent / "workflows" / "qwen_image_2.1_editor.api.json").read_text(encoding="utf-8")
+        )
+        no_mask = prepare_editor_graph(base_graph, prompt="test")
+        with_mask = prepare_editor_graph(base_graph, prompt="test", mask_image="m.png")
+        self.assertFalse(any(n.get("class_type") == "LoadImageMask" for n in no_mask.values()))
+        self.assertTrue(any(n.get("class_type") == "LoadImageMask" for n in with_mask.values()))
+        self.assertTrue(any(n.get("class_type") == "SetLatentNoiseMask" for n in with_mask.values()))
+
+        # BUG-04: ruta HTTP valida PNG y guarda mask_image
+        buf = BytesIO()
+        Image.new("RGBA", (64, 64), (255, 255, 255, 255)).save(buf, format="PNG")
+        valid_mask_b64 = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+        self.install_model()
+        app = create_app(
+            config=self.config,
+            store=self.store,
+            registry=self.registry,
+            queue=JobQueue(lambda j: None),
+        )
+        with TestClient(app) as client:
+            client.post("/api/editor/license", json={"accepted": True})
+            bad = client.post(
+                "/api/editor/generate",
+                json={"prompt": "test", "mask_b64": base64.b64encode(b"not-a-png").decode("ascii")},
+            )
+            self.assertEqual(bad.status_code, 400)
+
+            ok = client.post(
+                "/api/editor/generate",
+                json={"prompt": "inpaint test", "mask_b64": valid_mask_b64},
+            )
+            self.assertEqual(ok.status_code, 200)
+            job = app.state.jobs[ok.json()["job_id"]]
+            self.assertTrue(job.get("mask_image"))
+            self.assertTrue((self.config.comfy_input_dir / job["mask_image"]).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

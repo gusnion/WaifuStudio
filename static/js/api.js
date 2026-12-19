@@ -79,7 +79,8 @@ function putJson(path, payload) {
 
 
 function setCancelVisible(visible, buttonId = "btn-cancel") {
-  $(buttonId).classList.toggle("hidden", !visible);
+  const el = $(buttonId);
+  if (el) el.classList.toggle("hidden", !visible);
 }
 
 async function cancelJob(event, statusFnOverride = null) {

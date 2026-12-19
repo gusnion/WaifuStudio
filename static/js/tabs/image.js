@@ -658,33 +658,33 @@ async function generate() {
     return;
   }
   applyRandomSeed();
-  const payload = {
-    model_id: $("model").value,
-    prompt,
-    negative: $("negative").value,
-    preprompt: $("preprompt").value,
-    rating: $("rating").value,
-    loras: readLorasPayload(),
-    params: readBaseParams(),
-    ...sizePayload,
-  };
-  const batchEl = $("batch-size");
-  const batchSize = batchEl ? Math.min(4, Math.max(1, Number(batchEl.value) || 1)) : 1;
-  if (batchSize > 1) {
-    payload.batch_size = batchSize;
-  }
-  const file = $("ref-image").files[0];
-  if (file) {
-    payload.ref_image_b64 = await readFileBase64(file);
-    payload.strength = Number($("strength").value);
-    if (currentImageMaskB64) {
-      payload.mask_b64 = currentImageMaskB64;
-    }
-  }
   const btn = $("btn-generate");
   if (btn) btn.disabled = true;
-  setStatus("Encolando...");
   try {
+    const payload = {
+      model_id: $("model").value,
+      prompt,
+      negative: $("negative").value,
+      preprompt: $("preprompt").value,
+      rating: $("rating").value,
+      loras: readLorasPayload(),
+      params: readBaseParams(),
+      ...sizePayload,
+    };
+    const batchEl = $("batch-size");
+    const batchSize = batchEl ? Math.min(4, Math.max(1, Number(batchEl.value) || 1)) : 1;
+    if (batchSize > 1) {
+      payload.batch_size = batchSize;
+    }
+    const file = $("ref-image").files[0];
+    if (file) {
+      payload.ref_image_b64 = await readFileBase64(file);
+      payload.strength = Number($("strength").value);
+      if (currentImageMaskB64) {
+        payload.mask_b64 = currentImageMaskB64;
+      }
+    }
+    setStatus("Encolando...");
     await ensureCloudReadyForGenerate((msg) => setStatus(msg));
     const data = await postJson("/api/generate", payload);
     const ids = Array.isArray(data.job_ids) && data.job_ids.length ? data.job_ids : [data.job_id];

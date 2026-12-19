@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import logging
 from dataclasses import replace
 from pathlib import Path
 import re
@@ -112,6 +113,19 @@ def read_safetensors_modelspec(path: Path) -> dict[str, str]:
     return _modelspec_from_meta(hdr.get("__metadata__"))
 
 
+_logger = logging.getLogger(__name__)
+_NON_ANIMA_ARCH_RE = re.compile(
+    r"(?:^|[_\-\s./])(flux|sdxl|sd\s*xl|sd3|sd\s*3|sd1|wan|minimax|h3|ltx|hunyuan|qwen|chroma|lumina)(?:$|[_\-\s./\d])",
+    re.IGNORECASE,
+)
+_VIDEO_ARCH_RE = re.compile(
+    r"(?:^|[_\-\s./])(wan|minimax|h3|ltx|hunyuan|vdn)(?:$|[_\-\s./\d])",
+    re.IGNORECASE,
+)
+_WAN_WORD_RE = re.compile(r"(?:^|[_\-\s./])(wan(?:\d+(?:\.\d+)?)?|lightx2v)(?:$|[_\-\s./])", re.IGNORECASE)
+_H3_WORD_RE = re.compile(r"(?:^|[_\-\s./])(h3|minimax)(?:$|[_\-\s./])", re.IGNORECASE)
+
+
 def classify_safetensors_file(path: Path) -> tuple[str, bytes]:
     """Clasifica un .safetensors leyendo solo su cabecera JSON (<1ms, sin RAM/GPU).
 
@@ -169,6 +183,14 @@ def classify_safetensors_file(path: Path) -> tuple[str, bytes]:
         k.startswith(("net.blocks.", "model.diffusion_model.blocks.", "diffusion_model.blocks."))
         for k in keys
     ):
+        meta = header.get("__metadata__") if isinstance(header.get("__metadata__"), dict) else {}
+        arch = str(meta.get("modelspec.architecture") or "").lower()
+        base = str(meta.get("ss_base_model_version") or "").lower()
+        arch_hint = f"{arch} {base}".strip()
+        if arch_hint and _NON_ANIMA_ARCH_RE.search(arch_hint) and "anima" not in arch_hint:
+            if _VIDEO_ARCH_RE.search(arch_hint):
+                return "video_model", raw_header
+            return "unknown", raw_header
         return "anima_unet", raw_header
 
     return "unknown", raw_header
@@ -296,8 +318,13 @@ def scan_disk_models(cfg: Any, registry: ModelRegistry | None = None) -> list[di
     if ckpt_dir.is_dir():
         for p in sorted(ckpt_dir.rglob("*.safetensors")):
             kind, raw_hdr = classify_safetensors_file(p)
-            if kind in ("checkpoint", "anima_unet"):
+            if kind == "checkpoint":
                 candidates.append((p, ckpt_dir, "checkpoint", raw_hdr))
+            elif kind == "anima_unet":
+                _logger.warning(
+                    "Omitiendo %s en checkpoints/: es un UNet Anima y no pudo moverse a diffusion_models/",
+                    p.name,
+                )
 
     for path, base_dir, kind, raw_hdr in candidates:
         rel_name = str(path.relative_to(base_dir)).replace("\\", "/")
@@ -447,9 +474,9 @@ def infer_lora_family(raw_header: bytes, rel_path: Path) -> str:
     sd_name = str(meta.get("ss_sd_model_name") or "").lower()
     combined_meta = f"{arch} {base} {sd_name}".lower()
 
-    if any(m in combined_meta for m in ("wan", "lightx2v")) or any("wan" in k.lower() for k in keys):
+    if _WAN_WORD_RE.search(combined_meta) or any(_WAN_WORD_RE.search(k) for k in keys):
         return "wan"
-    if any(m in combined_meta for m in ("h3", "minimax")) or rel_path.name.lower().startswith("minimax_h3"):
+    if _H3_WORD_RE.search(combined_meta) or rel_path.name.lower().startswith("minimax_h3"):
         return "h3"
     if "anima" in combined_meta:
         return "anima"

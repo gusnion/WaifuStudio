@@ -27,6 +27,7 @@ from typing import Any, Callable
 
 from app.config import APP_ROOT
 from app.engine import ComfyEngine, EngineError, load_graph
+from app.graphs import apply_inpaint_mask
 from app.progress import ProgressTracker
 
 EDITOR_TEMPLATE_PATH = APP_ROOT / "workflows" / "qwen_image_2.1_editor.api.json"
@@ -357,6 +358,7 @@ def prepare_editor_graph(
     preserve_structure: bool = False,
     pose_preset: str | None = None,
     loras: list[dict] | None = None,
+    mask_image: str | None = None,
 ) -> dict:
     """Copia de ``graph`` con prompt/negativo/seed/steps/cfg/tamano/refs.
 
@@ -451,6 +453,8 @@ def prepare_editor_graph(
         sampler["denoise"] = 1.0
 
     _apply_editor_loras(prepared, loras)
+    if mask_image:
+        prepared = apply_inpaint_mask(prepared, mask_image)
     return prepared
 
 
@@ -469,6 +473,7 @@ def build_editor_graph(
     preserve_structure: bool = False,
     pose_preset: str | None = None,
     loras: list[dict] | None = None,
+    mask_image: str | None = None,
     template_path: str | Path = EDITOR_TEMPLATE_PATH,
 ) -> dict:
     """Carga el template del editor y devuelve el grafo listo para encolar."""
@@ -488,6 +493,7 @@ def build_editor_graph(
         preserve_structure=preserve_structure,
         pose_preset=pose_preset,
         loras=loras,
+        mask_image=mask_image,
     )
 
 
@@ -540,6 +546,7 @@ def run_editor_generation(
             preserve_structure=bool(job.get("preserve_structure", False)),
             pose_preset=job.get("pose_preset"),
             loras=job.get("loras"),
+            mask_image=job.get("mask_image"),
             template_path=job.get("template") or EDITOR_TEMPLATE_PATH,
         )
         engine = engine_factory() if engine_factory is not None else ComfyEngine(config)

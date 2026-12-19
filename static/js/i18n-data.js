@@ -4,6 +4,11 @@
 
 export const TEXT = {
   "en": {
+    "Modelos": "Models",
+    "Buscar actualizaciones": "Check for updates",
+    "Comprobación inicial: falta configuración": "First-run check: missing setup",
+    "Resuelve estos elementos antes de generar tu primera imagen:": "Resolve these items before generating your first image:",
+    "Motor ComfyUI desconectado (no responde en el puerto local). Inícialo desde GPU / Nube o revisa la conexión.": "ComfyUI engine is offline (not responding on the local port). Start it from GPU / Cloud or check the connection.",
     "\"Continuar I2V\"": "\"Continue I2V\"",
     "\"⏭️ I2V\"": "\"⏭️ I2V\"",
     "\"🎬 Exportar MP4\"": "\"🎬 Export MP4\"",
@@ -917,6 +922,11 @@ export const TEXT = {
     "🔍 Paso 4: Escala a 2K / 60 FPS": "🔍 Step 4: Upscale to 2K / 60 FPS"
   },
   "ja": {
+    "Modelos": "モデル",
+    "Buscar actualizaciones": "アップデートを確認",
+    "Comprobación inicial: falta configuración": "初回チェック: 設定が不足しています",
+    "Resuelve estos elementos antes de generar tu primera imagen:": "最初の画像を生成する前に次の項目を解決してください:",
+    "Motor ComfyUI desconectado (no responde en el puerto local). Inícialo desde GPU / Nube o revisa la conexión.": "ComfyUI エンジンがオフラインです（ローカルポートで応答なし）。GPU / クラウドから起動するか接続を確認してください。",
     "\"Continuar I2V\"": "\"I2Vを続行\"",
     "\"⏭️ I2V\"": "\"⏭️ I2V\"",
     "\"🎬 Exportar MP4\"": "\"🎬 MP4を書き出す\"",
@@ -1830,6 +1840,11 @@ export const TEXT = {
     "🔍 Paso 4: Escala a 2K / 60 FPS": "🔍 ステップ4: 2K / 60 FPSにアップスケール"
   },
   "ru": {
+    "Modelos": "Модели",
+    "Buscar actualizaciones": "Проверить обновления",
+    "Comprobación inicial: falta configuración": "Первая проверка: не хватает настройки",
+    "Resuelve estos elementos antes de generar tu primera imagen:": "Исправьте эти пункты перед генерацией первого изображения:",
+    "Motor ComfyUI desconectado (no responde en el puerto local). Inícialo desde GPU / Nube o revisa la conexión.": "Движок ComfyUI отключён (не отвечает на локальном порту). Запустите его через GPU / Облако или проверьте соединение.",
     "\"Continuar I2V\"": "\"Продолжить I2V\"",
     "\"🎬 Exportar MP4\"": "\"🎬 Экспорт MP4\"",
     "(No disponible)": "(недоступно)",
@@ -2732,6 +2747,11 @@ export const TEXT = {
     "🔍 Paso 4: Escala a 2K / 60 FPS": "🔍 Шаг 4: Увеличение до 2K / 60 FPS"
   },
   "zh": {
+    "Modelos": "模型",
+    "Buscar actualizaciones": "检查更新",
+    "Comprobación inicial: falta configuración": "首次检查：缺少配置",
+    "Resuelve estos elementos antes de generar tu primera imagen:": "在生成第一张图片前请先解决以下问题：",
+    "Motor ComfyUI desconectado (no responde en el puerto local). Inícialo desde GPU / Nube o revisa la conexión.": "ComfyUI 引擎已离线（本地端口无响应）。请从 GPU / 云端启动或检查连接。",
     "\"Continuar I2V\"": "\"续接 I2V\"",
     "\"⏭️ I2V\"": "\"⏭️ I2V\"",
     "\"🎬 Exportar MP4\"": "\"🎬 导出 MP4\"",
