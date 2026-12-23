@@ -86,6 +86,52 @@ class CuratedPacksTests(unittest.TestCase):
         self.assertEqual(d.status_code, 200)
         self.assertTrue(d.json()["deleted"])
 
+    def test_structured_pack_items_normalization_and_backcompat(self) -> None:
+        raw = _make_pack_zip({
+            "id": "patreon-starter-pack",
+            "name": "Patreon Starter Pack",
+            "version": "1.2.0",
+            "type": "mixed",
+            "author": "gusnon",
+            "items": [
+                {
+                    "id": "golden-anime",
+                    "label": "Hora Dorada Anime",
+                    "category": "lighting",
+                    "keywords": ["golden hour", "rim lighting", "backlighting"],
+                    "description": "warm sunset backlighting with golden rim glow",
+                    "negative": "flat lighting, dull colors",
+                    "strength": 0.65,
+                    "notes": "Ideal para retratos exteriores",
+                },
+                {
+                    "name": "slow_orbit_cam",
+                    "category": "video_prompts",
+                    "description": "slow 360 orbital camera around character",
+                    "motion_focus": "camara",
+                },
+                "plain fallback prompt text",
+            ],
+        })
+        res = import_pack_zip(self.cfg.data_dir, raw)
+        self.assertEqual(res["item_count"], 3)
+        items = res["items"]
+        self.assertEqual(items[0]["id"], "golden-anime")
+        self.assertEqual(items[0]["name"], "Hora Dorada Anime")
+        self.assertEqual(items[0]["label"], "Hora Dorada Anime")
+        self.assertEqual(items[0]["category"], "lighting")
+        self.assertEqual(items[0]["keywords"], "golden hour, rim lighting, backlighting")
+        self.assertEqual(items[0]["description"], "warm sunset backlighting with golden rim glow")
+        self.assertEqual(items[0]["negative"], "flat lighting, dull colors")
+        self.assertEqual(items[0]["strength"], 0.65)
+        self.assertEqual(items[1]["motion_focus"], "camara")
+        self.assertEqual(items[2]["prompt"], "plain fallback prompt text")
+        self.assertEqual(items[2]["category"], "mixed")
+
+        listed = list_packs(self.cfg.data_dir)
+        self.assertEqual(len(listed), 1)
+        self.assertEqual(listed[0]["items"][0]["keywords"], "golden hour, rim lighting, backlighting")
+
 
 if __name__ == "__main__":
     unittest.main()

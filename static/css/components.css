@@ -4355,4 +4355,119 @@ html[data-theme="light"] .topbar-more-menu {
   border: 1px solid var(--border);
 }
 
+/* Drawer compacto de Presets de Packs en Imagen y Video + vista previa en Addons */
+.pack-presets-drawer {
+  margin-top: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.pack-presets-drawer > summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text);
+  user-select: none;
+}
+.pack-presets-count {
+  color: var(--muted);
+  font-weight: 600;
+}
+.pack-presets-body {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+.pack-presets-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+.pack-presets-link {
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--accent);
+  font-size: 0.76rem;
+  padding: 0.22rem 0.55rem;
+  cursor: pointer;
+}
+.pack-presets-link:hover {
+  border-color: var(--accent);
+}
+.pack-presets-group-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.3rem;
+}
+.pack-presets-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.pack-preset-chip {
+  padding: 0.26rem 0.6rem;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.pack-preset-chip:hover {
+  border-color: var(--accent);
+}
+.v3-pack-items-details {
+  margin: 0.35rem 0 0.55rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: 8px;
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+}
+.v3-pack-items-details > summary {
+  cursor: pointer;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.v3-pack-items-list {
+  list-style: none;
+  margin: 0.45rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.v3-pack-items-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-size: 0.78rem;
+}
+.v3-pack-item-cat {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.v3-pack-item-preview {
+  width: 100%;
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+
 

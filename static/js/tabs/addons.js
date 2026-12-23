@@ -78,6 +78,33 @@ async function loadAddons() {
       meta.textContent = `${count} ítem${count === 1 ? "" : "s"}${pack.author ? ` · ${pack.author}` : ""}`;
       card.appendChild(meta);
 
+      if (Array.isArray(pack.items) && pack.items.length) {
+        const details = document.createElement("details");
+        details.className = "v3-pack-items-details";
+        const sum = document.createElement("summary");
+        sum.textContent = `Ver ítems incluidos (${pack.items.length})`;
+        details.appendChild(sum);
+        const list = document.createElement("ul");
+        list.className = "v3-pack-items-list";
+        for (const it of pack.items) {
+          const li = document.createElement("li");
+          const strong = document.createElement("strong");
+          strong.textContent = it.label || it.name || it.id || "Preset";
+          const catTag = document.createElement("span");
+          catTag.className = "v3-pack-item-cat";
+          catTag.textContent = String(it.category || pack.type || "mixed");
+          const previewText = it.keywords || it.description || it.prompt || it.preprompt || "";
+          const prev = document.createElement("span");
+          prev.className = "v3-pack-item-preview";
+          prev.textContent = previewText.length > 90 ? `${previewText.slice(0, 90)}…` : previewText;
+          li.append(strong, catTag);
+          if (previewText) li.append(prev);
+          list.appendChild(li);
+        }
+        details.appendChild(list);
+        card.appendChild(details);
+      }
+
       const actions = document.createElement("div");
       actions.className = "addon-actions";
       const delBtn = addonButton("Eliminar", async () => {
@@ -88,6 +115,7 @@ async function loadAddons() {
           return;
         }
         setAddonsStatus(`Pack eliminado: ${pack.name || pack.id}`);
+        window.dispatchEvent(new CustomEvent("waifu:packs-changed"));
         await loadAddons();
       });
       delBtn.className = "danger";
@@ -163,6 +191,7 @@ async function importAddon() {
         input.value = "";
         if (button) button.disabled = true;
         setAddonsStatus(`Pack instalado: ${packPayload.pack?.name || packPayload.pack?.id || ""}`);
+        window.dispatchEvent(new CustomEvent("waifu:packs-changed"));
         await loadAddons();
         return;
       }
