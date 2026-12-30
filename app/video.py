@@ -1297,6 +1297,39 @@ def _optimize_wan_graph(graph: dict, engine: ComfyEngine) -> None:
     except (EngineError, KeyError, IndexError, TypeError):
         use_int8 = False
 
+    # La plantilla local AIO carga UMT5 (~10 GiB) solo para el par de textos.
+    # Conservar el flujo original si hay un encoder personalizado o un motor antiguo.
+    loader = graph.get("3", {})
+    clip = loader.get("inputs", {})
+    prompt_nodes = [graph.get(key, {}) for key in ("5", "6")]
+    if (
+        is_i2v and not engine.is_remote
+        and loader.get("class_type") == "CLIPLoader"
+        and clip.get("type") == "wan" and set(clip) == {"clip_name", "type"}
+        and video.get("positive") == ["5", 0] and video.get("negative") == ["6", 0]
+        and all(
+            node.get("class_type") == "CLIPTextEncode"
+            and node["inputs"].get("clip") == ["3", 0]
+            and isinstance(node["inputs"].get("text"), str)
+            and "embedding:" not in node["inputs"]["text"].lower()
+            for node in prompt_nodes
+        )
+    ):
+        try:
+            available = "WaifuWanConditioning" in engine.object_info("WaifuWanConditioning")
+        except EngineError:
+            available = False
+        if available:
+            graph["3"] = {
+                "class_type": "WaifuWanConditioning",
+                "inputs": {
+                    "clip_name": clip["clip_name"],
+                    "positive": graph.pop("5")["inputs"]["text"],
+                    "negative": graph.pop("6")["inputs"]["text"],
+                },
+            }
+            video.update(positive=["3", 0], negative=["3", 1])
+
     for node_id, node in list(graph.items()):
         if long_clip and node["class_type"] == "VAEDecode":
             node["class_type"] = "VAEDecodeTiled"

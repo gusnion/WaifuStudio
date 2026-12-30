@@ -670,6 +670,44 @@ class BuildVideoGraphWanProfileTests(unittest.TestCase):
                     self.assertEqual(attention["class_type"], "ModelAttentionBackend")
                     self.assertEqual(attention["inputs"]["model"], original[sampler]["inputs"]["model"])
 
+    def test_wan_aio_local_suelta_umt5_sin_modificar_el_muestreo(self):
+        graph = build_video_graph(self.job(
+            template=str(WAN_AIO_TEMPLATE_PATH), preset="estandar", frames=81,
+        ))
+        original = copy.deepcopy(graph)
+        engine = Mock(is_remote=False)
+        engine.object_info.return_value = {"WaifuWanConditioning": {}}
+        _optimize_wan_graph(graph, engine)
+        self.assertEqual(graph["3"], {
+            "class_type": "WaifuWanConditioning",
+            "inputs": {"clip_name": original["3"]["inputs"]["clip_name"],
+                       "positive": "m", "negative": "n"},
+        })
+        self.assertNotIn("5", graph)
+        self.assertNotIn("6", graph)
+        self.assertEqual(graph["9"]["inputs"], {
+            **original["9"]["inputs"], "positive": ["3", 0], "negative": ["3", 1],
+        })
+        for key in original.keys() - {"3", "5", "6", "9"}:
+            self.assertEqual(original[key], graph[key])
+
+    def test_wan_no_cambia_el_encoder_remoto_personalizado_o_sin_soporte(self):
+        for case in ("remote", "legacy", "embedding", "device", "dual", "flf"):
+            with self.subTest(case=case):
+                template = {"dual": WAN_TEMPLATE_PATH, "flf": WAN_FLF_TEMPLATE_PATH}.get(case, WAN_AIO_TEMPLATE_PATH)
+                graph = build_video_graph(self.job(
+                    template=str(template), last_image_name="b.png", frames=81,
+                ))
+                if case == "embedding":
+                    graph["5"]["inputs"]["text"] = "embedding:test"
+                if case == "device":
+                    graph["3"]["inputs"]["device"] = "cpu"
+                original = copy.deepcopy(graph)
+                engine = Mock(is_remote=case == "remote")
+                engine.object_info.return_value = {} if case == "legacy" else {"WaifuWanConditioning": {}}
+                _optimize_wan_graph(graph, engine)
+                self.assertEqual(graph, original)
+
     def test_wan_sin_int8_mantiene_atencion_y_limita_solo_clips_largos(self):
         engine = Mock()
         engine.object_info.return_value = {"WanContextWindowsManual": {}}

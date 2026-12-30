@@ -19,6 +19,7 @@ from app.enhancer import LLM_URL_ENV
 from app.llm_server import (
     DEFAULT_PORT,
     DEFAULT_THREADS,
+    IDLE_SECONDS_ENV,
     LEGACY_MMPROJ_REL,
     LEGACY_MODEL_REL,
     MMPROJ_ENV,
@@ -103,7 +104,7 @@ class ManagerTestCase(unittest.TestCase):
         env = mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        for name in (LLM_URL_ENV, PORT_ENV, THREADS_ENV, MODEL_ENV, MMPROJ_ENV):
+        for name in (LLM_URL_ENV, PORT_ENV, THREADS_ENV, IDLE_SECONDS_ENV, MODEL_ENV, MMPROJ_ENV):
             os.environ.pop(name, None)
 
     def make_tree(self):
@@ -121,6 +122,7 @@ class ManagerTestCase(unittest.TestCase):
 class ExternalModeTests(ManagerTestCase):
     def test_ensure_devuelve_la_url_externa_sin_probe_ni_spawn(self):
         os.environ[LLM_URL_ENV] = "http://otro:9000"
+        os.environ[IDLE_SECONDS_ENV] = "60"
         probe_fn = FakeProbe(["offline"])
         spawn = FakeSpawn()
         manager = self.make_manager(
@@ -421,6 +423,23 @@ class StopTests(ManagerTestCase):
 
 
 class EnvSettingsTests(ManagerTestCase):
+    def test_reposo_por_defecto_solo_en_windows(self):
+        manager = self.make_manager()
+        with mock.patch.object(llm_server_module.sys, "platform", "win32"):
+            command = manager._command()
+            self.assertEqual(command[command.index("--sleep-idle-seconds") + 1], "60")
+        for platform in ("linux", "darwin"):
+            with self.subTest(platform=platform), mock.patch.object(llm_server_module.sys, "platform", platform):
+                self.assertNotIn("--sleep-idle-seconds", manager._command())
+
+    def test_reposo_configurable_y_desactivable_para_versiones_anteriores(self):
+        with mock.patch.object(llm_server_module.sys, "platform", "win32"):
+            os.environ[IDLE_SECONDS_ENV] = "120"
+            command = self.make_manager()._command()
+            self.assertEqual(command[command.index("--sleep-idle-seconds") + 1], "120")
+            os.environ[IDLE_SECONDS_ENV] = "0"
+            self.assertNotIn("--sleep-idle-seconds", self.make_manager()._command())
+
     def test_puerto_y_threads_por_env_y_por_parametro(self):
         os.environ[PORT_ENV] = "9911"
         os.environ[THREADS_ENV] = "3"

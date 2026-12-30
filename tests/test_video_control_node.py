@@ -8,7 +8,7 @@ import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch, sentinel
 
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
@@ -123,3 +123,62 @@ class TestVideoControlNode(unittest.IsolatedAsyncioTestCase):
             self.assertIs(await asyncio.wait_for(worker, 2), self.out)
         finally:
             await self.request("/resume")
+
+    def encode_wan(self, *results):
+        self.clip = SimpleNamespace(patcher=object())
+        self.load_clip = Mock(return_value=(self.clip,))
+        self.encode = Mock(side_effect=results)
+        self.unload = Mock()
+        stubs = {
+            "nodes": SimpleNamespace(
+                CLIPLoader=Mock(return_value=SimpleNamespace(load_clip=self.load_clip)),
+                CLIPTextEncode=Mock(return_value=SimpleNamespace(encode=self.encode)),
+            ),
+            "comfy.model_management": SimpleNamespace(unload_model_and_clones=self.unload),
+        }
+        node = self.module.NODE_CLASS_MAPPINGS["WaifuWanConditioning"]()
+        with patch.dict(sys.modules, stubs), patch("gc.collect"):
+            return node.encode("umt5.safetensors", "positivo", "negativo")
+
+    def test_wan_returns_original_conditioning_and_releases_only_encoder(self):
+        positive = [[sentinel.positive, {"pooled_output": sentinel.pooled}]]
+        negative = [[sentinel.negative, {}]]
+        pos, neg = self.encode_wan((positive,), (negative,))
+        self.load_clip.assert_called_once_with("umt5.safetensors", type="wan")
+        self.assertEqual(self.encode.call_args_list, [
+            call(self.clip, "positivo"), call(self.clip, "negativo"),
+        ])
+        self.assertIs(pos, positive)
+        self.assertIs(neg, negative)
+        self.assertIs(pos[0][0], sentinel.positive)
+        self.assertIs(neg[0][0], sentinel.negative)
+        self.unload.assert_called_once_with(self.clip.patcher, unload_additional_models=False)
+
+    def test_wan_interrupt_between_prompts_releases_encoder(self):
+        self.interrupt.side_effect = InterruptedError("cancelado")
+        with self.assertRaisesRegex(InterruptedError, "cancelado"):
+            self.encode_wan((sentinel.positive,))
+        self.encode.assert_called_once_with(self.clip, "positivo")
+        self.unload.assert_called_once_with(self.clip.patcher, unload_additional_models=False)
+
+    def test_wan_encode_error_releases_encoder(self):
+        with self.assertRaisesRegex(RuntimeError, "fallo del codificador"):
+            self.encode_wan((sentinel.positive,), RuntimeError("fallo del codificador"))
+        self.unload.assert_called_once_with(self.clip.patcher, unload_additional_models=False)
+
+    def test_wan_fingerprint_changes_when_encoder_is_replaced(self):
+        node = self.module.NODE_CLASS_MAPPINGS["WaifuWanConditioning"]
+        resolve = Mock(return_value="modelos/umt5.safetensors")
+        stat = SimpleNamespace(st_size=1024, st_mtime_ns=100)
+        args = ("umt5.safetensors", "positivo", "negativo")
+        with patch.dict(sys.modules, {
+            "folder_paths": SimpleNamespace(get_full_path_or_raise=resolve),
+        }), patch("os.stat", return_value=stat):
+            original = node.IS_CHANGED(*args)
+            resolve.assert_called_once_with("text_encoders", args[0])
+            self.assertEqual(original, node.IS_CHANGED(*args))
+            stat.st_mtime_ns += 1
+            self.assertNotEqual(original, node.IS_CHANGED(*args))
+            stat.st_mtime_ns -= 1
+            stat.st_size += 1
+            self.assertNotEqual(original, node.IS_CHANGED(*args))

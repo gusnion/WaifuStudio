@@ -30,6 +30,7 @@ PORT_ENV = "WAIFU_LLM_PORT"
 MODEL_ENV = "WAIFU_LLM_MODEL"
 MMPROJ_ENV = "WAIFU_LLM_MMPROJ"
 THREADS_ENV = "WAIFU_LLM_THREADS"
+IDLE_SECONDS_ENV = "WAIFU_LLM_IDLE_SECONDS"
 SERVER_REL = (
     "tools/llama.cpp/llama-server.exe"
     if sys.platform == "win32"
@@ -388,6 +389,10 @@ class LlamaServerManager:
             "--port",
             str(self.port),
         ])
+        # Solo Windows incluye llama.cpp b11146. Con 0 se omite la opción en versiones antiguas.
+        idle_seconds = _env_int(IDLE_SECONDS_ENV, 60 if sys.platform == "win32" else 0)
+        if idle_seconds > 0:
+            cmd.extend(["--sleep-idle-seconds", str(idle_seconds)])
         return cmd
 
     def _start(self) -> None:

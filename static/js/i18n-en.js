@@ -5,7 +5,7 @@ export const EN = {
   "Los clips más largos y las resoluciones más altas requieren más memoria. Más pasos aumentan el tiempo de generación.": "Longer clips and higher resolutions need more memory. More steps increase render time.",
   "Optimizar el uso de memoria de la GPU": "Optimize for GPU memory",
   "WanContextWindowsManual no disponible. Actualiza ComfyUI o desactiva la optimización.": "WanContextWindowsManual is unavailable. Update ComfyUI or turn off GPU memory optimization.",
-  "Con más de 81 fotogramas se usan ventanas solapadas. El movimiento puede variar. Los clips cortos pueden usar atención más rápida si está disponible.": "Clips over 81 frames use overlapping windows. Motion may differ. Short clips can use faster attention when available.",
+  "Usa atención rápida si está disponible. En Wan AIO local se libera el codificador de texto antes de generar el vídeo. Con más de 81 fotogramas, las ventanas solapadas pueden cambiar el movimiento.": "Uses faster attention when available. Local Wan AIO releases the text encoder before rendering. For clips over 81 frames, overlapping windows may change the motion.",
   "fotogramas": "frames",
   "pasos": "steps",
   "Cola de vídeo": "Video queue",

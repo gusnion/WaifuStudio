@@ -88,4 +88,54 @@ class WaifuVideoControl:
         return (patched,)
 
 
-NODE_CLASS_MAPPINGS = {"WaifuVideoControl": WaifuVideoControl}
+class WaifuWanConditioning:
+    """ComfyUI puede conservar los dos resultados sin retener el codificador UMT5."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        import folder_paths
+
+        return {"required": {
+            "clip_name": (folder_paths.get_filename_list("text_encoders"),),
+            "positive": ("STRING", {"multiline": True}),
+            "negative": ("STRING", {"multiline": True}),
+        }}
+
+    RETURN_TYPES = ("CONDITIONING", "CONDITIONING")
+    RETURN_NAMES = ("positive", "negative")
+    FUNCTION = "encode"
+    CATEGORY = "WAIFU"
+
+    @classmethod
+    def IS_CHANGED(cls, clip_name, positive, negative):
+        import os
+        import folder_paths
+
+        # El nombre y los dos textos ya forman parte de la clave de ComfyUI.
+        path = folder_paths.get_full_path_or_raise("text_encoders", clip_name)
+        stat = os.stat(path)
+        return (path, stat.st_size, stat.st_mtime_ns)
+
+    def encode(self, clip_name, positive, negative):
+        import gc
+        import nodes
+        from comfy.model_management import unload_model_and_clones
+
+        clip, = nodes.CLIPLoader().load_clip(clip_name, type="wan")
+        try:
+            encode = nodes.CLIPTextEncode().encode
+            pos, = encode(clip, positive)
+            throw_exception_if_processing_interrupted()
+            neg, = encode(clip, negative)
+            return pos, neg
+        finally:
+            # Soltar solo este codificador antes de cargar los pesos de vídeo.
+            unload_model_and_clones(clip.patcher, unload_additional_models=False)
+            del clip
+            gc.collect()
+
+
+NODE_CLASS_MAPPINGS = {
+    "WaifuVideoControl": WaifuVideoControl,
+    "WaifuWanConditioning": WaifuWanConditioning,
+}
