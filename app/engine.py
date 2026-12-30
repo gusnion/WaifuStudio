@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -61,6 +62,10 @@ class ComfyEngine:
         self.poll_s = float(poll_s)
         self.history_timeout_s = float(history_timeout_s)
         self._transport = transport if transport is not None else self._urllib_transport
+        self._cancelled_prompt: str | None = None
+        self._video_token: str | None = None
+        self._video_lock = threading.Lock()
+        self.video_state: dict = {}
 
     def reconfigure(
         self,
@@ -146,10 +151,66 @@ class ComfyEngine:
         entry = data.get(prompt_id) if isinstance(data, dict) else None
         return entry if isinstance(entry, dict) else None
 
+    def cancel_prompt(self, prompt_id: str) -> bool:
+        """Cancela solo este prompt, incluso si otro acaba de empezar."""
+        quoted = urllib.parse.quote(prompt_id, safe="")
+        status, raw = self._transport(
+            "POST", f"/api/jobs/{quoted}/cancel", b"{}", {"Content-Type": "application/json"}, self.timeout_s
+        )
+        if not 200 <= status < 300:
+            raise EngineError(f"cancel HTTP {status}")
+        response = self._json(raw)
+        if not isinstance(response, dict) or response.get("cancelled") is not True:
+            return False
+        # Un prompt que se elimina antes de ejecutarse no deja historial.
+        self._cancelled_prompt = prompt_id
+        return True
+
+    def enable_video_control(self) -> str | None:
+        """Un identificador por vídeo, nunca una pausa global del engine."""
+        if self.is_remote:
+            return None
+        try:
+            if "WaifuVideoControl" not in self.object_info("WaifuVideoControl"):
+                return None
+        except EngineError:
+            return None
+        self._video_token = uuid.uuid4().hex
+        self.video_state = {}
+        return self._video_token
+
+    def _video_request(self, action: str = "") -> dict:
+        if not self._video_token:
+            raise EngineError("Pausa no disponible para este vídeo")
+        with self._video_lock:
+            path = f"/waifu/video/{self._video_token}"
+            if action:
+                path += "/" + action
+            status, raw = self._transport(
+                "POST" if action else "GET", path, None, None, min(self.timeout_s, 3.0)
+            )
+            if status == 404 and not action:
+                # El nodo todavía no se ha ejecutado.
+                self.video_state = {}
+            elif status != 200:
+                raise EngineError(f"Control de vídeo HTTP {status}")
+            else:
+                data = self._json(raw)
+                if not isinstance(data, dict) or data.get("state") not in ("running", "pausing", "paused"):
+                    raise EngineError("Estado de vídeo no válido")
+                self.video_state = data
+            return self.video_state
+
+    def set_video_pause(self, paused: bool) -> dict:
+        return self._video_request("pause" if paused else "resume")
+
     def wait(self, prompt_id: str) -> dict:
         """Sondea el history hasta success; error, cancelado o timeout lanzan EngineError."""
         deadline = time.monotonic() + self.history_timeout_s
+        last_block = None
         while True:
+            if self._cancelled_prompt == prompt_id:
+                raise JobCancelledError("Generación cancelada")
             try:
                 entry = self.history_entry(prompt_id)
             except EngineError:
@@ -163,6 +224,17 @@ class ComfyEngine:
                     raise JobCancelledError(self._execution_detail(entry))
                 if state == "error":
                     raise EngineError(self._execution_detail(entry))
+            if self._video_token:
+                try:
+                    video = self._video_request()
+                except EngineError:
+                    video = {}
+                if video:
+                    # El límite mide inactividad, no trabajo útil ni pausas confirmadas.
+                    block = (video.get("passes"), video.get("block"))
+                    if video["state"] == "paused" or block != last_block:
+                        deadline = time.monotonic() + self.history_timeout_s
+                    last_block = block
             if time.monotonic() >= deadline:
                 raise EngineTimeout(
                     f"prompt {prompt_id} no termino en {self.history_timeout_s:.0f}s "

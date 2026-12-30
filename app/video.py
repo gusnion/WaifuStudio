@@ -19,6 +19,7 @@ import math
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -1277,6 +1278,20 @@ def concat_videos(
         concat_txt.unlink(missing_ok=True)
 
 
+def _attach_wan_control(graph: dict, token: str) -> None:
+    """Intercala el control solo en las ramas de modelo que usan los samplers."""
+    for node_id, node in list(graph.items()):
+        if node.get("class_type") not in SAMPLER_CLASSES:
+            continue
+        inputs = node["inputs"]
+        control_id = f"waifu_control_{node_id}"
+        graph[control_id] = {
+            "class_type": "WaifuVideoControl",
+            "inputs": {"model": inputs["model"], "token": token},
+        }
+        inputs["model"] = [control_id, 0]
+
+
 def run_video_generation(
     job: dict,
     *,
@@ -1285,6 +1300,7 @@ def run_video_generation(
     engine_factory: Callable[[], Any],
     ws_factory: Any = None,
     record: dict | None = None,
+    enable_control: bool = False,
 ) -> None:
     """Ejecuta un job de video: grafo -> engine -> galería -> store.
 
@@ -1298,6 +1314,7 @@ def run_video_generation(
     segmentos secuenciales propagando el último fotograma y ensamblando el MP4 final.
     """
     gen_id = job["gen_id"]
+    lock = record.setdefault("lock", threading.RLock()) if record is not None else threading.RLock()
     if record is not None and record.get("status") == "cancelled":
         job["outputs"] = []
         job["error"] = None
@@ -1317,10 +1334,29 @@ def run_video_generation(
             "",
             ws_factory=ws_factory,
         )
-        if record is not None:
-            record["tracker"] = tracker
-            record["status"] = "running"
+        with lock:
+            if record is not None:
+                if record.get("status") == "cancelled":
+                    raise JobCancelledError("Generación cancelada")
+                record["tracker"] = tracker
+                record["status"] = "running"
         tracker.start()
+
+        def submit_and_wait(graph: dict) -> dict:
+            if record is not None and record.get("status") == "cancelled":
+                raise JobCancelledError("Generación cancelada")
+            prompt_id = engine.submit(graph)
+            with lock:
+                if record is not None:
+                    record["prompt_id"] = prompt_id
+                    if record.get("status") == "cancelled":
+                        engine.cancel_prompt(prompt_id)
+                        raise JobCancelledError("Generación cancelada")
+                tracker.prompt_id = prompt_id
+            history = engine.wait(prompt_id)
+            if record is not None and record.get("status") == "cancelled":
+                raise JobCancelledError("Generación cancelada")
+            return history
 
         gallery_dir = config.data_dir / "gallery" / str(gen_id)
         gallery_dir.mkdir(parents=True, exist_ok=True)
@@ -1355,11 +1391,7 @@ def run_video_generation(
                 else:
                     seg_job["last_image_name"] = None
                 graph = build_video_graph(seg_job)
-                prompt_id = engine.submit(graph)
-                if record is not None:
-                    record["prompt_id"] = prompt_id
-                tracker.prompt_id = prompt_id
-                history = engine.wait(prompt_id)
+                history = submit_and_wait(graph)
                 paths = engine.outputs(history, expected_ext=VIDEO_EXT)
                 if not paths:
                     raise EngineError(
@@ -1395,42 +1427,31 @@ def run_video_generation(
             names = [final_mp4_name]
         else:
             graph = build_video_graph(job)
-            prompt_id = engine.submit(graph)
-            if record is not None:
-                record["prompt_id"] = prompt_id
-            tracker.prompt_id = prompt_id
-            history = engine.wait(prompt_id)
+            if enable_control and job.get("engine") == "wan":
+                token = engine.enable_video_control()
+                if token:
+                    _attach_wan_control(graph, token)
+            history = submit_and_wait(graph)
             paths = engine.outputs(history, expected_ext=VIDEO_EXT)
             if not paths:
-                raise EngineError(f"el engine no devolvio ningun video para {prompt_id}")
+                raise EngineError(f"el engine no devolvio ningun video para {tracker.prompt_id}")
             names = []
             for path in paths:
                 target = gallery_dir / path.name
                 shutil.copy2(path, target)
                 names.append(target.name)
 
-        store.update(gen_id, status="done", outputs=names, kind="video")
-        job["outputs"] = names
-        job["error"] = None
-        if record is not None:
-            record["status"] = "done"
+        with lock:
+            if record is not None and record.get("status") == "cancelled":
+                raise JobCancelledError("Generación cancelada")
+            store.update(gen_id, status="done", outputs=names, kind="video")
+            job["outputs"] = names
+            job["error"] = None
+            if record is not None:
+                record["status"] = "done"
     except JobCancelledError:
-        job["outputs"] = []
-        job["error"] = None
-        if record is not None:
-            record["status"] = "cancelled"
-        try:
-            store.update(gen_id, status="cancelled", kind="video")
-        except EngineError:
-            pass
-        return
-    except Exception as exc:
-        job["outputs"] = []
-        is_cancelled = (
-            (record is not None and record.get("status") == "cancelled")
-            or (tracker is not None and getattr(tracker, "is_cancelled", False))
-        )
-        if is_cancelled:
+        with lock:
+            job["outputs"] = []
             job["error"] = None
             if record is not None:
                 record["status"] = "cancelled"
@@ -1438,12 +1459,20 @@ def run_video_generation(
                 store.update(gen_id, status="cancelled", kind="video")
             except EngineError:
                 pass
-        else:
-            job["error"] = str(exc)
+        return
+    except Exception as exc:
+        with lock:
+            job["outputs"] = []
+            is_cancelled = (
+                (record is not None and record.get("status") == "cancelled")
+                or (tracker is not None and getattr(tracker, "is_cancelled", False))
+            )
+            status = "cancelled" if is_cancelled else "error"
+            job["error"] = None if is_cancelled else str(exc)
             if record is not None:
-                record["status"] = "error"
+                record["status"] = status
             try:
-                store.update(gen_id, status="error", error=str(exc))
+                store.update(gen_id, status=status, error=job["error"], kind="video")
             except EngineError:
                 pass
     finally:

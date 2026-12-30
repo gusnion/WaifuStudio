@@ -7,16 +7,15 @@ single-GPU y no admite concurrencia. Una excepcion en un job pasa a estado
 
 from __future__ import annotations
 
-import queue
 import threading
 import time
 import uuid
+from collections import deque
 from typing import Any, Callable
 
 from app.engine import EngineError
 
-_STOP = object()
-_FINISHED = ("done", "error")
+_FINISHED = ("done", "error", "cancelled")
 
 
 class JobQueue:
@@ -26,7 +25,8 @@ class JobQueue:
         if not callable(run_job):
             raise EngineError("JobQueue requiere un run_job invocable")
         self._run_job = run_job
-        self._queue: queue.Queue = queue.Queue()
+        # La misma condición protege la fila y el estado. None señala el cierre.
+        self._queue: deque[str | None] = deque()
         self._condition = threading.Condition()
         self._records: dict[str, dict[str, Any]] = {}
         self._thread: threading.Thread | None = None
@@ -36,14 +36,57 @@ class JobQueue:
         job_id = uuid.uuid4().hex
         with self._condition:
             self._records[job_id] = {"job": job, "status": "queued", "error": None}
-            self._queue.put(job_id)
+            self._queue.append(job_id)
             self._condition.notify_all()
         return job_id
 
     def status(self, job_id: str) -> str:
-        """``queued`` | ``running`` | ``done`` | ``error``; EngineError si no existe."""
+        """Estado del trabajo. EngineError si no existe."""
         with self._condition:
             return self._record(job_id)["status"]
+
+    def active_jobs(self) -> dict[str, str]:
+        """Instantánea en orden de ejecución, seguida de los trabajos retenidos."""
+        with self._condition:
+            items = {jid: "running" for jid, rec in self._records.items() if rec["status"] == "running"}
+            items.update((jid, "queued") for jid in self._queue if jid is not None)
+            items.update((jid, "paused") for jid, rec in self._records.items() if rec["status"] == "paused")
+            return items
+
+    def pause(self, job_id: str) -> bool:
+        """Retira de la fila un trabajo que todavía no ha tomado el worker."""
+        with self._condition:
+            record = self._record(job_id)
+            if record["status"] != "queued":
+                return False
+            self._queue.remove(job_id)
+            record["status"] = "paused"
+            self._condition.notify_all()
+            return True
+
+    def resume(self, job_id: str) -> bool:
+        """Devuelve un trabajo retenido al final de la fila, una sola vez."""
+        with self._condition:
+            record = self._record(job_id)
+            if record["status"] != "paused":
+                return False
+            self._queue.append(job_id)
+            record["status"] = "queued"
+            self._condition.notify_all()
+            return True
+
+    def cancel(self, job_id: str, *, running: bool = False) -> bool:
+        """La cancelación de un trabajo ya iniciado requiere confirmación del motor."""
+        with self._condition:
+            record = self._record(job_id)
+            allowed = ("running",) if running else ("queued", "paused")
+            if record["status"] not in allowed:
+                return False
+            if record["status"] == "queued":
+                self._queue.remove(job_id)
+            record["status"] = "cancelled"
+            self._condition.notify_all()
+            return True
 
     def result(self, job_id: str) -> BaseException | None:
         """Excepcion guardada del job o None; EngineError si el id no existe."""
@@ -82,7 +125,8 @@ class JobQueue:
             if thread is None or not thread.is_alive():
                 self._thread = None
                 return
-        self._queue.put(_STOP)
+            self._queue.append(None)
+            self._condition.notify_all()
         if thread is not threading.current_thread():
             thread.join()
         with self._condition:
@@ -97,29 +141,25 @@ class JobQueue:
 
     def _worker(self) -> None:
         while True:
-            job_id = self._queue.get()
-            if job_id is _STOP:
-                return
             with self._condition:
-                record = self._records.get(job_id)
-                if record is None or record["status"] != "queued":
-                    self._condition.notify_all()
-                    continue
+                self._condition.wait_for(lambda: bool(self._queue))
+                job_id = self._queue.popleft()
+                if job_id is None:
+                    return
+                record = self._record(job_id)
                 record["status"] = "running"
                 job = record["job"]
                 self._condition.notify_all()
+            error = None
             try:
                 self._run_job(job)
             except BaseException as exc:
-                with self._condition:
-                    record["status"] = "error"
-                    record["error"] = exc
-                    self._condition.notify_all()
-            else:
-                with self._condition:
-                    record["status"] = "done"
-                    record["error"] = None
-                    self._condition.notify_all()
+                error = exc
+            with self._condition:
+                if record["status"] == "running":
+                    record["status"] = "error" if error is not None else "done"
+                    record["error"] = error
+                self._condition.notify_all()
 
 
 __all__ = ["JobQueue"]

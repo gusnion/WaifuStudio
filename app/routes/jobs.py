@@ -1,12 +1,13 @@
 """Rutas de jobs y estado de ejecución (/api/jobs).
 
-Qué hace: gestiona la consulta de progreso/estado y la cancelación de jobs activos.
+Qué hace: consulta progreso y gestiona pausa, reanudación y cancelación.
 Qué no hace: no crea nuevos trabajos ni orquesta flujos de inferencia.
 Dependencias: app.jobs.JobQueue, app.store.Store y el registro en memoria _JOBS.
 """
 
 from __future__ import annotations
 
+import threading
 from typing import Any
 
 from fastapi import APIRouter, Request
@@ -15,8 +16,9 @@ from fastapi.responses import JSONResponse, Response
 from app.config import EngineConfig
 from app.engine import EngineError
 
-PROGRESS_KEYS = ("step", "total", "percent", "node", "state", "preview_seq")
+PROGRESS_KEYS = ("step", "total", "percent", "node", "state")
 MEDIA_URL = "/media/{gen_id}/{name}"
+_TERMINAL = ("done", "error", "cancelled")
 
 _JOBS: dict[int, dict] = {}
 
@@ -39,74 +41,98 @@ def _empty_progress() -> dict:
 router = APIRouter()
 
 
-@router.get("/api/jobs")
-async def api_jobs_list(request: Request) -> Any:
-    queue = request.app.state.queue
-    all_jobs = list((getattr(request.app.state, "jobs", None) or {}).items())
-    items: list[dict[str, Any]] = []
-    for jid, job in all_jobs:
-        try:
-            status = queue.status(jid)
-        except EngineError:
-            continue
-        if status in ("queued", "running"):
-            items.append(
-                {
-                    "job_id": jid,
-                    "gen_id": (job or {}).get("gen_id"),
-                    "status": status,
-                }
-            )
+def _progress(job: dict, record: dict) -> dict:
+    tracker = record.get("tracker")
+    snapshot = job.get("progress")
+    if tracker is not None and not (job.get("chunks_total") and isinstance(snapshot, dict)):
+        snapshot = tracker.snapshot()
+        progress = {key: snapshot.get(key) for key in PROGRESS_KEYS}
+        progress["percent"] = tracker.percent()
+    elif isinstance(snapshot, dict):
+        progress = {key: snapshot.get(key) for key in PROGRESS_KEYS}
+    else:
+        return _empty_progress()
+    if "preview_seq" in snapshot:
+        progress["preview_seq"] = snapshot["preview_seq"]
+    return progress
+
+
+def _summary(job_id: str, job: dict, status: str) -> dict:
+    """La cola indica quién ocupa el worker, incluso durante una pausa del motor."""
+    record = _JOBS.get(job.get("gen_id")) or {}
+    kind = job.get("kind") or record.get("kind") or "image"
+    result = record.get("status")
+    if result == "cancelled" or (result in _TERMINAL and status not in _TERMINAL):
+        status = result
+    if status == "done" and job.get("error"):
+        status = "error"
+    active = status == "running"
+    progress = _progress(job, record)
+    can_pause = kind == "video" and status == "queued"
+    if kind == "video" and active:
+        engine = record.get("engine")
+        video = getattr(engine, "video_state", None) or {}
+        if video.get("state") in ("running", "pausing", "paused"):
+            status = video["state"]
+            can_pause = status == "running"
+            for key in ("block", "blocks"):
+                if key in video:
+                    progress[key] = video[key]
     return {
-        "items": items,
-        "queued": sum(1 for x in items if x["status"] == "queued"),
-        "running": sum(1 for x in items if x["status"] == "running"),
+        "job_id": job_id,
+        "gen_id": job.get("gen_id"),
+        "kind": kind,
+        "status": status,
+        "progress": progress,
+        "is_active": active,
+        "can_pause": can_pause,
+        "can_resume": kind == "video" and status in ("pausing", "paused"),
+        "can_cancel": kind != "train" and status not in _TERMINAL,
     }
 
 
+@router.get("/api/jobs")
+def api_jobs_list(request: Request) -> Any:
+    queue = request.app.state.queue
+    jobs = request.app.state.jobs
+    if hasattr(queue, "active_jobs"):
+        statuses = queue.active_jobs()
+    else:
+        statuses = {}
+        for jid in list(jobs):
+            try:
+                statuses[jid] = queue.status(jid)
+            except EngineError:
+                continue
+    items = []
+    counts = {"queued": 0, "running": 0, "pausing": 0, "paused": 0}
+    for jid, status in statuses.items():
+        if jid in jobs and status in counts:
+            item = _summary(jid, jobs[jid], status)
+            if item["status"] in counts:
+                items.append(item)
+                counts[item["status"]] += 1
+    return {"items": items, **counts}
+
+
 @router.get("/api/jobs/{job_id}")
-async def api_job(job_id: str, request: Request) -> Any:
+def api_job(job_id: str, request: Request) -> Any:
     queue = request.app.state.queue
     try:
         status = queue.status(job_id)
     except EngineError:
         return JSONResponse(status_code=404, content={"error": "job desconocido"})
     job = request.app.state.jobs.get(job_id) or {}
-    if status == "done" and job.get("error"):
-        status = "error"
-    record = _JOBS.get(job.get("gen_id"))
-    if record is not None and record.get("status") == "cancelled":
-        status = "cancelled"
-    tracker = record.get("tracker") if record else None
-    if job.get("chunks_total") and isinstance(job.get("progress"), dict):
-        snapshot = job["progress"]
-        progress = {key: snapshot.get(key) for key in PROGRESS_KEYS}
-    elif tracker is not None:
-        snapshot = tracker.snapshot()
-        progress = {
-            "step": snapshot.get("step"),
-            "total": snapshot.get("total"),
-            "percent": tracker.percent(),
-            "node": snapshot.get("node"),
-            "state": snapshot.get("state"),
-            "preview_seq": snapshot.get("preview_seq", 0),
-        }
-    elif isinstance(job.get("progress"), dict):
-        snapshot = job["progress"]
-        progress = {key: snapshot.get(key) for key in PROGRESS_KEYS}
-    else:
-        progress = _empty_progress()
+    summary = _summary(job_id, job, status)
     gen_id = job.get("gen_id")
     outputs = [
         {"name": name, "url": MEDIA_URL.format(gen_id=gen_id, name=name)}
         for name in (job.get("outputs") or [])
     ]
     return {
-        "status": status,
-        "gen_id": gen_id,
+        **summary,
         "outputs": outputs,
         "error": job.get("error"),
-        "progress": progress,
         "params": job.get("params") or {},
         "prompt": job.get("prompt"),
         "negative": job.get("negative"),
@@ -129,55 +155,92 @@ async def api_job_preview(job_id: str, request: Request) -> Any:
     return Response(content=raw, media_type=mime, headers={"Cache-Control": "no-store"})
 
 
-@router.post("/api/jobs/{job_id}/cancel")
-async def api_job_cancel(job_id: str, request: Request) -> Any:
-    """Cancela un job (imagen o video); los registros de `_JOBS` viven en memoria.
+def _conflict(message: str) -> JSONResponse:
+    return JSONResponse(status_code=409, content={"error": message})
 
-    Misma semántica que imagen (M9-F1): `queued` borra del engine con
-    `delete_queued`, `running` interrumpe; el train sigue devolviendo 409.
-    """
+
+def _set_pause(job_id: str, request: Request, paused: bool) -> Any:
     queue = request.app.state.queue
-    try:
-        queue_status = queue.status(job_id)
-    except EngineError:
-        return JSONResponse(status_code=404, content={"error": "job desconocido"})
+    job = request.app.state.jobs.get(job_id) or {}
+    record = _JOBS.get(job.get("gen_id"), {})
+    with record.setdefault("lock", threading.RLock()):
+        try:
+            status = queue.status(job_id)
+        except EngineError:
+            return JSONResponse(status_code=404, content={"error": "job desconocido"})
+        item = _summary(job_id, job, status)
+        if not item["can_pause" if paused else "can_resume"]:
+            return _conflict("No se puede cambiar la pausa de este trabajo")
+        if item["is_active"]:
+            try:
+                state = record["engine"].set_video_pause(paused)
+            except EngineError as exc:
+                return _conflict(str(exc))
+            return {"status": state["state"]}
+        # Si ya arrancó, esta orden para la cola no debe pausar una ejecución.
+        change = getattr(queue, "pause" if paused else "resume", None)
+        if change is None or not change(job_id):
+            return _conflict("El estado del trabajo ha cambiado")
+        return {"status": "paused" if paused else "queued"}
+
+
+@router.post("/api/jobs/{job_id}/pause")
+def api_job_pause(job_id: str, request: Request) -> Any:
+    return _set_pause(job_id, request, True)
+
+
+@router.post("/api/jobs/{job_id}/resume")
+def api_job_resume(job_id: str, request: Request) -> Any:
+    return _set_pause(job_id, request, False)
+
+
+@router.post("/api/jobs/{job_id}/cancel")
+def api_job_cancel(job_id: str, request: Request) -> Any:
+    """Serializa la cancelación con el cierre del vídeo, sin bloquear otros trabajos."""
+    queue = request.app.state.queue
     job = request.app.state.jobs.get(job_id) or {}
     gen_id = job.get("gen_id")
-    record = _JOBS.get(gen_id)
-    row = request.app.state.store.get(gen_id) if gen_id is not None else None
-    kinds = (
-        job.get("kind"),
-        record.get("kind") if record else None,
-        row.get("kind") if row else None,
-    )
-    if "train" in kinds:
-        return JSONResponse(
-            status_code=409,
-            content={"error": "cancelar train: pendiente (M9-F)"},
-        )
-    status = queue_status
-    if record is not None and record.get("status") in ("done", "error", "cancelled"):
-        status = record["status"]
-    if status not in ("queued", "running"):
-        return JSONResponse(status_code=409, content={"error": "job no cancelable"})
-    engine = record.get("engine") if record else None
-    prompt_id = record.get("prompt_id") if record else None
-    if status == "queued":
-        if engine is not None:
+    record = _JOBS.get(gen_id, {})
+    store = request.app.state.store
+    with record.setdefault("lock", threading.RLock()):
+        try:
+            status = queue.status(job_id)
+        except EngineError:
+            return JSONResponse(status_code=404, content={"error": "job desconocido"})
+        row = (store.get(gen_id) or {}) if gen_id is not None else {}
+        kinds = (job.get("kind"), record.get("kind"), row.get("kind"))
+        if "train" in kinds:
+            return _conflict("cancelar train: pendiente (M9-F)")
+        if (
+            status not in ("queued", "paused", "running")
+            or record.get("status") in _TERMINAL
+            or row.get("status") in _TERMINAL
+        ):
+            return _conflict("job no cancelable")
+        engine = record.get("engine")
+        prompt_id = record.get("prompt_id")
+        running = status == "running"
+        if running and engine is not None and prompt_id:
+            try:
+                if hasattr(engine, "cancel_prompt"):
+                    if not engine.cancel_prompt(prompt_id):
+                        return _conflict("El trabajo ya ha finalizado")
+                else:
+                    engine.interrupt()
+            except EngineError as exc:
+                return JSONResponse(status_code=502, content={"error": str(exc)})
+        if hasattr(queue, "cancel") and not queue.cancel(job_id, running=running):
+            return _conflict("El estado del trabajo ha cambiado")
+        if not running and engine is not None and prompt_id:
+            # Compatibilidad con motores que ya habían enviado el prompt pendiente.
             try:
                 engine.delete_queued(prompt_id)
             except Exception:
                 pass
-    elif engine is not None:
-        try:
-            engine.interrupt()
-        except Exception:
-            pass
-    if record is not None:
         record["status"] = "cancelled"
         tracker = record.get("tracker")
         if tracker is not None:
             tracker.is_cancelled = True
-    if gen_id is not None:
-        request.app.state.store.update(gen_id, status="cancelled")
+        if gen_id is not None:
+            store.update(gen_id, status="cancelled")
     return {"status": "cancelled"}
