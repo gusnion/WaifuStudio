@@ -4,6 +4,37 @@
  * Dependencias: static/css/base.css y static/css/components.css.
  */
 
+.wan-guidance {
+  display: grid;
+  gap: 0.38rem;
+  margin-block: 0.55rem;
+  padding: 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+  font-size: 0.81rem;
+}
+.wan-guidance .field-hint { margin: 0; line-height: 1.4; }
+.wan-guidance-flags {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.6rem), 1fr));
+  gap: 0.4rem 0.65rem;
+}
+.wan-guidance-flags label, .wan-mask-row, .wan-range-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+.wan-guidance-flags label { cursor: pointer; min-height: 1.6rem; }
+.wan-guidance-flags input[type="checkbox"] { width: 1rem; height: 1rem; flex: none; margin: 0; }
+.wan-mask-row { flex-wrap: wrap; }
+.wan-mask-row img { width: 2.4rem; height: 2.4rem; object-fit: contain; background: #111; border-radius: 5px; }
+.wan-guidance button { font-size: 0.76rem; padding: 0.3rem 0.55rem; min-height: 1.75rem; }
+.wan-range-row label { font-weight: 600; }
+.wan-range-row output { margin-inline-start: auto; font-variant-numeric: tabular-nums; font-weight: 650; }
+.wan-guidance input[type="range"] { width: 100%; min-width: 0; margin: 0; padding: 0; accent-color: var(--accent); }
+#video-cfg-warning, #video-outfit-tip { color: var(--text); }
+
 /* Cada fila controla su trabajo, incluso si se envió desde otra ventana. */
 #video-jobs {
   flex: none;

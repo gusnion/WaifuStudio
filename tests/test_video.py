@@ -584,6 +584,17 @@ class ResolveWanProfileTests(unittest.TestCase):
         with self.assertRaises(EngineError):
             resolve_wan_profile(aspect="cuadrado")
 
+    def test_wan_cfg_limites_y_perfil_por_defecto(self):
+        self.assertIsNone(resolve_wan_profile(wan_cfg=None)["cfg"])
+        self.assertEqual(resolve_wan_profile(preset="rapido")["cfg"], 1.0)
+        self.assertEqual(resolve_wan_profile(preset="calidad")["cfg"], 4.0)
+        for value in (1, 3.25, 10):
+            with self.subTest(value=value):
+                self.assertEqual(resolve_wan_profile(wan_cfg=value)["cfg"], value)
+        for value in (True, "3", 0.99, 10.01, float("nan"), float("inf")):
+            with self.subTest(value=value), self.assertRaisesRegex(EngineError, "wan_cfg"):
+                resolve_wan_profile(wan_cfg=value)
+
     def test_overrides_invalidos(self):
         for override in (
             {"sampler_name": "nope"},
@@ -621,6 +632,60 @@ class BuildVideoGraphWanProfileTests(unittest.TestCase):
             shift=8.0,
         )
         self.assertEqual(build_video_graph(self.job()), expected)
+        self.assertEqual(build_video_graph(self.job(motion_strength=100, motion_mask=None)), expected)
+
+    def test_cfg_en_todos_los_samplers_wan(self):
+        for template in (WAN_TEMPLATE_PATH, WAN_AIO_TEMPLATE_PATH, WAN_FLF_TEMPLATE_PATH):
+            with self.subTest(template=template):
+                graph = build_video_graph(self.job(
+                    template=str(template), last_image_name="b.png", preset="rapido", wan_cfg=3.5
+                ))
+                self.assertEqual(graph["12"]["inputs"]["cfg"], 3.5)
+                if template == WAN_TEMPLATE_PATH:
+                    self.assertEqual(graph["13"]["inputs"]["cfg"], 3.5)
+
+    def test_referencia_i2v_segun_movimiento(self):
+        for template in (WAN_TEMPLATE_PATH, WAN_AIO_TEMPLATE_PATH):
+            with self.subTest(template=template):
+                job = self.job(template=str(template), aspect="horizontal")
+                self.assertNotIn("ref_pad_image", build_video_graph(job)["9"]["inputs"])
+                anchored = build_video_graph(job | {"motion_strength": 0})
+                self.assertEqual(anchored["9"]["inputs"]["ref_pad_image"], ["7", 0])
+                self.assertNotIn("wan_reference", anchored)
+                graph = build_video_graph(job | {"motion_strength": 25})
+                self.assertEqual(graph["9"]["inputs"]["start_image"], ["7", 0])
+                self.assertEqual(graph["9"]["inputs"]["ref_pad_image"], ["wan_reference", 0])
+                self.assertEqual(graph["wan_neutral"], {
+                    "class_type": "EmptyImage",
+                    "inputs": {"width": 768, "height": 432, "batch_size": 1, "color": 0x808080},
+                })
+                self.assertEqual(graph["wan_reference"], {
+                    "class_type": "ImageBlend",
+                    "inputs": {"image1": ["wan_neutral", 0], "image2": ["7", 0],
+                               "blend_mode": "normal", "blend_factor": 0.75},
+                })
+
+    def test_mascara_i2v_solo_cambia_imagenes_de_salida(self):
+        graph = build_video_graph(self.job(motion_mask="mask.png"))
+        self.assertNotIn("ref_pad_image", graph["9"]["inputs"])
+        self.assertEqual(graph["wan_mask"], {"class_type": "LoadImage", "inputs": {"image": "mask.png"}})
+        self.assertEqual(graph["wan_motion_mask"], {
+            "class_type": "WaifuWanMotionMask",
+            "inputs": {"source": ["7", 0], "mask": ["wan_mask", 0], "frames": ["14", 0]},
+        })
+        self.assertEqual(graph["15"]["inputs"], {
+            "images": ["wan_motion_mask", 0], "fps": 16.0, "audio": ["32", 0],
+        })
+
+    def test_controles_de_movimiento_invalidos(self):
+        for strength in (-1, True, 0.5, 101):
+            with self.subTest(strength=strength), self.assertRaisesRegex(EngineError, "motion_strength"):
+                build_video_graph(self.job(motion_strength=strength))
+        for option in ({"motion_strength": 50}, {"motion_mask": "mask.png"}):
+            with self.subTest(option=option), self.assertRaisesRegex(EngineError, "i2v"):
+                build_video_graph(self.job(
+                    template=str(WAN_FLF_TEMPLATE_PATH), last_image_name="b.png", **option
+                ))
 
     def test_preset_calidad_cambia_tamano_y_perfil(self):
         graph = build_video_graph(self.job(preset="calidad"))
@@ -1620,6 +1685,41 @@ class RunVideoTests(VideoTestCase):
         graph = transport.submits[0]["prompt"]
         self.assertEqual(graph["9"]["inputs"]["width"], 768)
         self.assertEqual(graph["9"]["inputs"]["height"], 432)
+
+    def test_controles_i2v_con_y_sin_optimizacion(self):
+        for optimize in (True, False):
+            with self.subTest(optimize=optimize):
+                transport = FakeVideoTransport(self.config)
+                engine = self.factory(transport)()
+                engine.object_info = Mock(return_value={
+                    "WanImageToVideo": {"input": {"optional": {"ref_pad_image": ["IMAGE"]}}},
+                    "WaifuWanMotionMask": {},
+                    "WanContextWindowsManual": {},
+                })
+                job = self.make_job(
+                    template=str(WAN_AIO_TEMPLATE_PATH), frames=129, wan_optimize=optimize,
+                    motion_strength=35, motion_mask="mask.png", wan_cfg=2.5,
+                )
+                run_video_generation(job, config=self.config, store=self.store, engine_factory=lambda: engine)
+                self.assertIsNone(job["error"])
+                graph = transport.submits[0]["prompt"]
+                self.assertEqual(graph["9"]["inputs"]["ref_pad_image"], ["wan_reference", 0])
+                self.assertEqual(graph["12"]["inputs"]["cfg"], 2.5)
+                self.assertEqual(graph["14"]["class_type"], "VAEDecodeTiled" if optimize else "VAEDecode")
+                self.assertEqual(graph["wan_motion_mask"]["inputs"]["frames"], ["14", 0])
+                self.assertEqual(graph["15"]["inputs"]["images"], ["wan_motion_mask", 0])
+
+    def test_motor_sin_soporte_no_ignora_controles_i2v(self):
+        for option, missing in (({"motion_strength": 0}, "ref_pad_image"),
+                                ({"motion_mask": "mask.png"}, "WaifuWanMotionMask")):
+            with self.subTest(option=option):
+                transport = FakeVideoTransport(self.config)
+                engine = self.factory(transport)()
+                engine.object_info = Mock(return_value={"WanImageToVideo": {"input": {}}})
+                job = self.make_job(**option)
+                run_video_generation(job, config=self.config, store=self.store, engine_factory=lambda: engine)
+                self.assertIn(missing, job["error"])
+                self.assertFalse(transport.submits)
 
     def test_preview_wan_usa_int8_sin_ventanas_solo_si_se_solicita(self):
         for optimize in (True, False):

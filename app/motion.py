@@ -126,19 +126,72 @@ def clean_motion(text) -> str:
     return cleaned
 
 
+def wan_guidance(payload: dict) -> dict[str, bool | int]:
+    """Valida solo las indicaciones de movimiento que cambian el prompt I2V."""
+    controls: dict[str, bool | int] = {}
+    for key in ("outfit_change", "preserve_pose", "preserve_identity", "fixed_camera"):
+        value = payload.get(key, False)
+        if not isinstance(value, bool):
+            raise EngineError(f"{key} debe ser un booleano")
+        if value:
+            controls[key] = True
+    strength = payload.get("motion_strength", 100)
+    if type(strength) is not int or not 0 <= strength <= 100:
+        raise EngineError("motion_strength debe ser un entero entre 0 y 100")
+    if strength < 100:
+        controls["motion_strength"] = strength
+    return controls
+
+
+def guide_wan_prompt(positive: str, negative: str, guidance: dict) -> tuple[str, str]:
+    """Aplica cada indicación una vez, incluso al reutilizar el texto del asistente."""
+    cues = []
+    avoid = []
+    if guidance.get("outfit_change"):
+        cues.append("Only the outfit visibly changes in one continuous shot while the body stays still.")
+        avoid.extend(("jumping", "bouncing", "body movement", "unrelated actions", "scene cuts"))
+    if guidance.get("preserve_pose"):
+        cues.append("The original pose and hand positions stay fixed.")
+        avoid.extend(("pose changes", "limb movement"))
+    if guidance.get("preserve_identity"):
+        cues.append("The same face, hair and identity are preserved.")
+        avoid.extend(("identity drift", "face morphing"))
+    if guidance.get("fixed_camera"):
+        cues.append("The camera stays fixed with unchanged framing.")
+        avoid.extend(("camera movement", "pan", "zoom"))
+    strength = guidance.get("motion_strength", 100)
+    if strength < 100:
+        level = "minimal" if strength < 25 else "subtle" if strength < 60 else "restrained"
+        cues.append(f"Motion is {level} and smooth.")
+        avoid.extend(("exaggerated motion", "sudden movement"))
+    if negative == MOTION_NEGATIVE and (
+        guidance.get("outfit_change") or guidance.get("preserve_pose") or strength < 100
+    ):
+        negative = negative.replace("static image, no motion, ", "")
+    for cue in cues:
+        if cue.lower() not in positive.lower():
+            separator = " " if positive.endswith((".", "!", "?")) else ". "
+            positive = positive + separator + cue if positive else cue
+    existing = {item.strip().lower() for item in negative.split(",")}
+    for tag in avoid:
+        if tag not in existing:
+            negative = f"{negative}, {tag}" if negative else tag
+    return positive, negative
+
+
 def write_motion(
     text,
     rating: str = "nsfw",
     llm: LlmFn | None = None,
     focus: str | None = None,
     strength: str | None = None,
+    guidance: dict | None = None,
 ) -> dict[str, str]:
-    """Escribe el motion positivo con el LLM y devuelve positivo + negativo fijo.
+    """Escribe el motion positivo con el LLM y aplica la guía I2V opcional.
 
     `llm(system, user) -> str` es obligatorio (EngineError si falta); el rating
     debe ser `sfw` o `nsfw`; el texto debe ser no vacío. `focus` y `strength`
-    son opcionales y se añaden como contexto; el resultado es determinista
-    salvo por el LLM: negativo = `MOTION_NEGATIVE`.
+    son opcionales y se añaden como contexto cuando son compatibles.
     """
     if not isinstance(text, str) or not text.strip():
         raise EngineError("motion: movimiento vacio")
@@ -160,26 +213,54 @@ def write_motion(
         "movimiento: " + text.strip()
         + "\nrating: " + rating
     )
+    guidance = wan_guidance(guidance or {})
+    system = SYS_PROMPT_MOTION
+    if guidance:
+        rules, _ = guide_wan_prompt("", "", guidance)
+        system = (
+            "Escribe solo el movimiento solicitado para Wan I2V en una frase breve en ingles, "
+            "en presente, sin etiquetas ni preambulo. Todos los personajes son adultos (21+). "
+            "Conserva los detalles solicitados y respeta el rating. No inventes acciones, "
+            "personajes, objetos ni cambios de plano. Respeta estas restricciones sin repetirlas "
+            "porque se anaden automaticamente al final del prompt. " + rules
+        )
+        if guidance.get("outfit_change"):
+            system += (
+                "\nPrioriza el cambio de vestuario. Incluye literalmente el texto del usuario "
+                "con las prendas, colores y materiales de destino. No inventes otra ropa."
+            )
+        if guidance.get("outfit_change") or guidance.get("preserve_pose"):
+            focus_value = None
+            strength_value = "fiel"
+        elif strength_value != "fiel":
+            strength_value = None
+        if guidance.get("fixed_camera") and focus_value == "camara":
+            focus_value = None
     if focus_value:
+        system += "\n" + FOCUS_INSTRUCTIONS[focus_value]
         user += "\nfocus: " + focus_value
     if strength_value:
         user += "\nstrength: " + strength_value
-    user += "\nEscribe solo el motion prompt en ingles."
-    system = SYS_PROMPT_MOTION
-    if focus_value:
-        system += "\n" + FOCUS_INSTRUCTIONS[focus_value]
-    if strength_value:
         system += "\n" + STRENGTH_INSTRUCTIONS[strength_value]
+    user += "\nEscribe solo el motion prompt en ingles."
     raw = llm(system, user)
     if not isinstance(raw, str):
         raise EngineError("motion: el LLM no devolvio texto")
-    return {"motion_positive": clean_motion(raw), "motion_negative": MOTION_NEGATIVE}
+    positive = clean_motion(raw)
+    if guidance.get("outfit_change"):
+        requested = clean_motion(text)
+        if requested.lower() not in positive.lower():
+            positive = requested
+    positive, negative = guide_wan_prompt(positive, MOTION_NEGATIVE, guidance)
+    return {"motion_positive": positive, "motion_negative": negative}
 
 
 __all__ = [
     "MOTION_NEGATIVE",
     "SYS_PROMPT_MOTION",
     "clean_motion",
+    "guide_wan_prompt",
     "load_local_llm",
+    "wan_guidance",
     "write_motion",
 ]

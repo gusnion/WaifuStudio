@@ -41,6 +41,31 @@ class TestVideoControlNode(unittest.IsolatedAsyncioTestCase):
         self.wan = self.module.NODE_CLASS_MAPPINGS["WaifuWanConditioning"]()
         self.out = {"img": object(), "block_index": 0, "transformer_options": {"total_blocks": 40}}
 
+    @unittest.skipUnless(importlib.util.find_spec("torch"), "Requiere PyTorch de ComfyUI")
+    def test_mascara_recorta_y_conserva_el_exterior_en_cada_fotograma(self):
+        import torch
+
+        node = self.module.NODE_CLASS_MAPPINGS["WaifuWanMotionMask"]()
+        source = torch.linspace(0.1, 0.4, 12).view(1, 1, 12, 1).expand(1, 8, 12, 3)
+        frames = torch.tensor([0.7, 0.9]).view(2, 1, 1, 1).expand(2, 8, 8, 3)
+        mask = torch.zeros_like(source)
+        mask[:, :, 6:] = 1
+
+        def crop(image, width, height, method, mode):
+            self.assertEqual((width, height, method, mode), (8, 8, "bilinear", "center"))
+            self.assertEqual(image.shape[0], 1)
+            return image[..., 2:-2]
+
+        with patch.dict(sys.modules, {"comfy.utils": SimpleNamespace(common_upscale=crop)}):
+            (output,) = node.composite(source, frames, mask)
+            (white,) = node.composite(source, frames, torch.ones_like(mask))
+        self.assertTrue(torch.equal(white, frames))
+        self.assertEqual(output.shape, frames.shape)
+        self.assertTrue(torch.equal(output[:, :, :4], source[:, :, 2:6].expand(2, -1, -1, -1)))
+        self.assertTrue(torch.equal(output[:, :, 5:], frames[:, :, 5:]))
+        self.assertTrue((output[:, :, 4] > source[:, :, 6]).all())
+        self.assertTrue((output[:, :, 4] < frames[:, :, 4]).all())
+
     def attach(self, token="abc"):
         model = Mock()
         (clone,) = self.node.patch(model, token)

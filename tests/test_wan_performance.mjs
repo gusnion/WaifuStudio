@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { setCurrentLang, translateText } from "../static/js/i18n-core.js";
 import { initVideoTab, applyVideoEngine, generateVideo, reuseVideoGeneration, startNewVideo } from "../static/js/tabs/video.js";
 import { initVideoH3 } from "../static/js/tabs/video_h3.js";
+import { restoreWanMask, wanRenderControls } from "../static/js/components/wan_guidance.js";
 
 const html = readFileSync(new URL("../templates/index.html", import.meta.url), "utf8");
 const { presets } = JSON.parse(readFileSync(new URL("../registry/video_presets-v1.json", import.meta.url)));
@@ -114,6 +115,9 @@ test("el POST de Wan respeta el control y las opciones manuales", async t => {
   assert.equal(quality.seconds, 15);
   assert.equal(quality.preset, "calidad");
   assert.ok(!("width" in quality || "height" in quality || "steps" in quality));
+  assert.ok(!("wan_cfg" in quality || "motion_strength" in quality || "outfit_change" in quality));
+  get("video-outfit-change").checked = true;
+  change("video-motion-strength", 65, "input");
   get("video-wan-optimize").checked = false;
   change("video-mode", "flf2v");
   get("video-last-image").files = [{}];
@@ -121,9 +125,50 @@ test("el POST de Wan respeta el control y las opciones manuales", async t => {
   change("video-wan-preset", "manual");
   change("video-wan-resolution", "896x512");
   change("video-wan-steps", 13, "input");
+  change("video-wan-cfg", 4.3, "input");
   await generateVideo();
   const manual = requests[1][2];
   assert.equal(manual.wan_optimize, false);
   assert.equal(manual.mode, "flf2v");
+  assert.equal(manual.wan_cfg, 4.3);
+  assert.ok(!("motion_strength" in manual || "outfit_change" in manual));
   assert.deepEqual([manual.seconds, manual.width, manual.height, manual.steps], [2, 896, 512, 13]);
+});
+
+test("Wan I2V restaura la guía, respeta cero y reinicia CFG con el perfil", async () => {
+  const { get, change } = setup();
+  const controls = {
+    wan_cfg: 5.2, motion_strength: 0, outfit_change: true,
+    preserve_pose: true, preserve_identity: true, fixed_camera: true,
+  };
+  await reuseVideoGeneration({ id: 2, params: { engine: "wan", preset: "manual", ...controls } });
+  assert.deepEqual(wanRenderControls(), controls);
+  assert.equal(get("video-cfg-value").textContent, "5.2");
+  assert.equal(get("video-motion-value").textContent, "0%");
+  change("video-wan-preset", "estandar");
+  assert.equal(get("video-cfg-value").textContent, "4.0");
+  assert.equal(wanRenderControls().wan_cfg, undefined);
+  get("video-reset-motion").dispatchEvent(new Event("click"));
+  assert.equal(wanRenderControls().motion_strength, undefined);
+  startNewVideo();
+  assert.equal(get("video-cfg-value").textContent, "1.0");
+  assert.deepEqual(wanRenderControls(), {});
+});
+
+test("una máscara recuperada pertenece solo al primer archivo", async t => {
+  const { get, change } = setup();
+  const first = { name: "photo.png" };
+  get("video-image").files = [first];
+  globalThis.FileReader = class {
+    readAsDataURL() { this.result = "data:image/png;base64,AAAA"; this.onload(); }
+  };
+  t.mock.method(globalThis, "fetch", async () => new Response("mock"));
+  await restoreWanMask("test.png");
+  assert.equal(wanRenderControls(first).motion_mask_b64, "data:image/png;base64,AAAA");
+  assert.ok(!wanRenderControls({ name: "photo.png" }).motion_mask_b64);
+  change("video-mode", "flf2v");
+  assert.ok(!wanRenderControls(first).motion_mask_b64);
+  change("video-mode", "i2v");
+  get("video-clear-motion").dispatchEvent(new Event("click"));
+  assert.ok(!wanRenderControls(first).motion_mask_b64);
 });

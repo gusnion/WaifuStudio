@@ -456,6 +456,14 @@
             <p id="video-crop-notice" class="field-hint">ℹ️ La imagen de referencia se recortará centrada para adaptarse al ratio de vídeo.</p>
           </label>
 
+          <div id="video-motion-area" class="wan-guidance">
+            <div class="wan-mask-row">
+              <button type="button" id="video-paint-motion" disabled>Pintar zona de movimiento</button>
+              <img id="video-mask-preview" class="hidden" alt="Máscara de movimiento">
+              <button type="button" id="video-clear-motion" class="hidden">Quitar máscara</button>
+            </div>
+            <p class="field-hint">Opcional. Solo se mueve la zona pintada. El resto conserva la imagen inicial. La máscara es fija.</p>
+          </div>
           <label class="field" id="video-last-image-field" style="display: none">
             <span>Imagen final (last frame)</span>
             <input id="video-last-image" type="file" accept="image/png,image/jpeg,image/webp">
@@ -495,6 +503,16 @@
             <textarea id="video-prompt" rows="5" placeholder="Ej.: ella gira la cabeza, el cabello se mueve, la cámara se acerca lentamente..."></textarea>
           </label>
 
+          <div id="video-motion-options" class="wan-guidance">
+            <div class="wan-guidance-flags">
+              <label><input id="video-outfit-change" type="checkbox"><span>Cambio de vestuario</span></label>
+              <label><input id="video-fixed-camera" type="checkbox"><span>Cámara fija</span></label>
+              <label><input id="video-preserve-pose" type="checkbox"><span>Conservar postura</span></label>
+              <label><input id="video-preserve-identity" type="checkbox"><span>Conservar identidad</span></label>
+            </div>
+            <p id="video-outfit-tip" class="field-hint hidden">Describe la prenda final en el prompt. Para un cambio preciso, pinta la ropa y deja un margen para la nueva silueta.</p>
+            <p class="field-hint">Estas opciones guían el prompt. Para mantener una zona inmóvil, déjala fuera de la máscara.</p>
+          </div>
           <div id="video-h3-prompt-actions">
             <div class="enhance-row control-inline" style="display: flex; gap: 0.5rem; align-items: flex-start; flex-wrap: wrap;">
               <button id="btn-h3-prompt" class="video-prompt-ai" type="button"><span>IA<br>PROMPT</span></button>
@@ -605,6 +623,25 @@
             </label>
           </div>
 
+          <div class="wan-guidance" id="video-cfg-field">
+            <div class="wan-range-row">
+              <label for="video-wan-cfg">Guía del prompt (CFG)</label>
+              <output id="video-cfg-value" for="video-wan-cfg">1.0</output>
+              <button id="video-reset-cfg" type="button">Restablecer</button>
+            </div>
+            <input id="video-wan-cfg" type="range" min="1" max="10" step="0.1" value="1" aria-describedby="video-cfg-note video-cfg-warning">
+            <p id="video-cfg-note" class="field-hint">Más guía puede aumentar el tiempo y distorsionar la imagen. Al cambiar de perfil se recupera su valor.</p>
+            <p id="video-cfg-warning" class="field-hint" role="status">Con CFG 1, Wan omite el prompt negativo. Prueba 4 para usarlo.</p>
+          </div>
+          <div class="wan-guidance" id="video-motion-strength-field">
+            <div class="wan-range-row">
+              <label for="video-motion-strength">Intensidad del movimiento</label>
+              <output id="video-motion-value" for="video-motion-strength">100%</output>
+              <button id="video-reset-motion" type="button">Restablecer</button>
+            </div>
+            <input id="video-motion-strength" type="range" min="0" max="100" step="1" value="100" aria-describedby="video-motion-note">
+            <p class="field-hint" id="video-motion-note">Experimental. 100% usa el movimiento normal de Wan. Bajar el valor refuerza la imagen inicial y puede limitar los cambios de ropa.</p>
+          </div>
           <div id="video-wan-optimize-field">
             <label class="field field-inline">
               <span>Optimizar el uso de memoria de la GPU</span>

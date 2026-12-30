@@ -155,7 +155,39 @@ class WaifuWanConditioning:
             gc.collect()
 
 
+class WaifuWanMotionMask:
+    """Conserva la foto fuera del área blanca tras decodificar el vídeo."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"source": ("IMAGE",), "frames": ("IMAGE",), "mask": ("IMAGE",)}}
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "composite"
+    CATEGORY = "WAIFU"
+
+    def composite(self, source, frames, mask):
+        import torch
+        from comfy.utils import common_upscale
+
+        height, width = frames.shape[1:3]
+        # Mismo recorte que WanImageToVideo. Un solo fotograma y un canal de máscara.
+        original = common_upscale(
+            source[:1, ..., :3].movedim(-1, 1), width, height, "bilinear", "center"
+        ).movedim(1, -1).to(frames)
+        alpha = common_upscale(
+            mask[:1, ..., :1].movedim(-1, 1), width, height, "bilinear", "center"
+        ).clamp(0, 1)
+        # Suavizar solo hacia dentro para no animar píxeles protegidos.
+        smooth = torch.nn.functional.avg_pool2d(
+            alpha, 3, stride=1, padding=1, count_include_pad=False
+        )
+        alpha = torch.minimum(alpha, smooth).movedim(1, -1).to(frames)
+        return (torch.lerp(original, frames, alpha),)
+
+
 NODE_CLASS_MAPPINGS = {
     "WaifuVideoControl": WaifuVideoControl,
     "WaifuWanConditioning": WaifuWanConditioning,
+    "WaifuWanMotionMask": WaifuWanMotionMask,
 }

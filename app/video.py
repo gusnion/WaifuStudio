@@ -416,13 +416,14 @@ def resolve_wan_profile(
     scheduler: object = None,
     steps: object = None,
     shift: object = None,
+    wan_cfg: object = None,
     width: object = None,
     height: object = None,
 ) -> dict[str, Any]:
     """Perfil efectivo de Wan: overrides explicitos > preset > certificado.
 
     Devuelve ``{"preset", "sampler_name", "scheduler", "steps", "shift",
-    "width", "height"}``. ``preset`` ausente/``""``/``"manual"`` = sin preset
+    "cfg", "lora_strength", "width", "height"}``. Sin preset o con ``"manual"``
     (tamano de ``ASPECTS`` y perfil certificado euler/simple/20/8.0); con preset
     el tamano sale de su par vertical/horizontal segun ``aspect``. ``width`` y
     ``height`` solo se aceptan juntos, múltiplos de 16 y >=16. EngineError si el
@@ -463,6 +464,11 @@ def resolve_wan_profile(
         profile["steps"] = _require_steps(steps, "video")
     if shift is not None:
         profile["shift"] = _require_shift(shift, "video")
+    if wan_cfg is not None:
+        if (isinstance(wan_cfg, bool) or not isinstance(wan_cfg, (int, float))
+                or not 1.0 <= wan_cfg <= 10.0):
+            raise EngineError(f"wan: wan_cfg invalido (1..10): {wan_cfg!r}")
+        profile["cfg"] = float(wan_cfg)
     if width is not None or height is not None:
         if width is None or height is None:
             raise EngineError("wan: width y height deben enviarse juntos")
@@ -491,6 +497,8 @@ def prepare_wan_graph(
     shift: float | None = None,
     cfg: float | None = None,
     lora_strength: float | None = None,
+    motion_strength: int = 100,
+    motion_mask: str | None = None,
 ) -> dict:
     """Copia el grafo Wan I2V y fija textos, imagen, tamaño y seed.
 
@@ -545,6 +553,42 @@ def prepare_wan_graph(
     to_video["height"] = height
     if frames is not None:
         _patch_length(to_video, to_video_id, frames)
+    if (isinstance(motion_strength, bool) or not isinstance(motion_strength, int)
+            or not 0 <= motion_strength <= 100):
+        raise EngineError(f"wan: motion_strength invalido (0..100): {motion_strength!r}")
+    if motion_strength < 100 or motion_mask is not None:
+        _require_field(to_video, "start_image", to_video_id)
+    if motion_strength < 100:
+        # Anclar el relleno sin modificar el primer fotograma.
+        to_video["ref_pad_image"] = to_video["start_image"]
+        if motion_strength > 0:
+            prepared["wan_neutral"] = {
+                "class_type": "EmptyImage",
+                "inputs": {"width": width, "height": height, "batch_size": 1, "color": 0x808080},
+            }
+            prepared["wan_reference"] = {
+                "class_type": "ImageBlend",
+                "inputs": {
+                    "image1": ["wan_neutral", 0], "image2": to_video["start_image"],
+                    "blend_factor": (100 - motion_strength) / 100, "blend_mode": "normal",
+                },
+            }
+            to_video["ref_pad_image"] = ["wan_reference", 0]
+    if motion_mask is not None:
+        output_id, output = _find_node(prepared, "CreateVideo")
+        _require_field(output, "images", output_id)
+        prepared["wan_mask"] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": _require_text(motion_mask, "wan: motion_mask")},
+        }
+        prepared["wan_motion_mask"] = {
+            "class_type": "WaifuWanMotionMask",
+            "inputs": {
+                "frames": output["images"], "source": to_video["start_image"],
+                "mask": ["wan_mask", 0],
+            },
+        }
+        output["images"] = ["wan_motion_mask", 0]
     _set_sampler_seed(prepared, seed)
     _patch_samplers(
         prepared, sampler_name=sampler_name, scheduler=scheduler, steps=steps
@@ -1122,6 +1166,7 @@ def build_video_graph(job: dict) -> dict:
             scheduler=job.get("scheduler"),
             steps=job.get("steps"),
             shift=job.get("shift"),
+            wan_cfg=job.get("wan_cfg"),
             width=job.get("width"),
             height=job.get("height"),
         )
@@ -1156,6 +1201,8 @@ def build_video_graph(job: dict) -> dict:
             "lora_strength": None if is_aio else profile.get("lora_strength"),
         }
         if mode == WAN_FLF_MODE:
+            if job.get("motion_strength", 100) != 100 or job.get("motion_mask") is not None:
+                raise EngineError("wan: motion_strength y motion_mask solo disponibles en i2v")
             return prepare_wan_flf_graph(
                 graph,
                 first_image_name=job.get("image_name"),
@@ -1167,6 +1214,8 @@ def build_video_graph(job: dict) -> dict:
         return prepare_wan_graph(
             graph,
             image_name=job.get("image_name"),
+            motion_strength=job.get("motion_strength", 100),
+            motion_mask=job.get("motion_mask"),
             motion_positive=job.get("motion_positive"),
             motion_negative=job.get("motion_negative") or MOTION_NEGATIVE,
             **common,
@@ -1513,6 +1562,12 @@ def run_video_generation(
             names = [final_mp4_name]
         else:
             graph = build_video_graph(job)
+            if job.get("engine") == "wan" and job.get("motion_strength", 100) < 100:
+                info = engine.object_info("WanImageToVideo").get("WanImageToVideo", {})
+                if "ref_pad_image" not in info.get("input", {}).get("optional", {}):
+                    raise EngineError("WanImageToVideo sin ref_pad_image. Actualiza ComfyUI.")
+            if "wan_motion_mask" in graph and "WaifuWanMotionMask" not in engine.object_info("WaifuWanMotionMask"):
+                raise EngineError("WaifuWanMotionMask no disponible. Actualiza waifu_video_control.")
             if job.get("engine") == "wan" and job.get("wan_optimize"):
                 _optimize_wan_graph(graph, engine)
             if enable_control and job.get("engine") == "wan":

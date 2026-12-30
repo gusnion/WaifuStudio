@@ -25,6 +25,7 @@ import {
   readFileBase64,
 } from "../dom.js";
 import { api, postJson } from "../api.js";
+import { readWanGuidance } from "../components/wan_guidance.js";
 import { translateText } from "../i18n-core.js";
 import { applyVideoEngine } from "./video.js";
 
@@ -48,7 +49,8 @@ async function improveH3Prompt() {
     return;
   }
   const area = $("video-prompt");
-  const text = area.value.trim();
+  const original = area.value;
+  const text = original.trim();
   if (!text) {
     setH3PromptStatus("Escribe el prompt Wan para mejorarlo", true);
     area.focus();
@@ -67,12 +69,21 @@ async function improveH3Prompt() {
     const ratingEl = $("rating");
     const focusEl = $("video-prompt-focus");
     const strengthEl = $("video-h3-prompt-strength");
+    const mode = $("video-mode")?.value;
+    const guidance = readWanGuidance();
     const data = await postJson("/api/motion", {
       text,
       rating: (ratingEl && ratingEl.value) || "nsfw",
       focus: (focusEl && focusEl.value) || "movimiento",
       strength: (strengthEl && strengthEl.value) || "balanceado",
+      ...guidance,
     });
+    if (area.value !== original || mode !== $("video-mode")?.value ||
+        JSON.stringify(guidance) !== JSON.stringify(readWanGuidance())) {
+      button.textContent = translateText("Cancelado");
+      setH3PromptStatus(translateText("Cancelado"));
+      return;
+    }
     area.value = data.motion_positive || "";
     button.textContent = "Listo ✓";
     setH3PromptStatus("Generado ✓");

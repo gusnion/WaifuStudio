@@ -29,6 +29,9 @@ import { initVideoJobs, videoJobLabel } from "./video_jobs.js";
 import { t, translateText } from "../i18n.js";
 import { createGalleryReader } from "./gallery_refresh.js";
 import {
+  initWanGuidance, setWanGuidance, updateWanGuidance, restoreWanMask, wanRenderControls,
+} from "../components/wan_guidance.js";
+import {
   defaultH3Seconds,
   fillH3Seconds,
   wanFramesForSeconds,
@@ -415,6 +418,14 @@ async function applyVideoSavedFrames(params) {
     }
   }
 
+  if (saved.motion_mask && first && $("video-image")?.files?.length) {
+    try {
+      await restoreWanMask(saved.motion_mask);
+    } catch (error) {
+      warnings.push(error.message);
+    }
+  }
+  syncVideoFirstFrameState();
   // BUG-VIDEO-03: Restaura params.ref_images en state.videoRefs y refresca UI
   clearVideoRefs();
   const refImages = Array.isArray(saved.ref_images)
@@ -486,6 +497,7 @@ async function reuseVideoGeneration(item) {
   if ($("video-wan-preset")) setSelectValue($("video-wan-preset"), reused.preset);
   if ($("video-wan-model")) setSelectValue($("video-wan-model"), reused.wan_model);
   if ($("video-wan-optimize")) $("video-wan-optimize").checked = reused.wan_optimize;
+  setWanGuidance(params);
   if ($("video-h3-aspect")) {
     setSelectValue(
       $("video-h3-aspect"),
@@ -575,6 +587,7 @@ function startNewVideo() {
   if ($("video-wan-model")) setSelectValue($("video-wan-model"), "nsfw_aio");
   if ($("video-wan-optimize")) $("video-wan-optimize").checked = true;
   if ($("video-wan-preset")) setSelectValue($("video-wan-preset"), "rapido");
+  setWanGuidance();
   if ($("video-negative")) $("video-negative").value = "";
   if ($("video-wan-sampler")) setSelectValue($("video-wan-sampler"), "euler");
   if ($("video-wan-scheduler")) setSelectValue($("video-wan-scheduler"), "simple");
@@ -711,6 +724,7 @@ async function addVideoRefs(fileList) {
 }
 
 function syncVideoFirstFrameState() {
+  updateWanGuidance();
   const mode = $("video-mode")?.value || "i2v";
   const hasImage = Boolean($("video-image")?.files?.length);
   const btn = $("btn-video-generate");
@@ -784,6 +798,7 @@ async function generateWanVideo() {
     engine: "wan",
     wan_model: wanModel,
     wan_optimize: $("video-wan-optimize")?.checked === true,
+    ...wanRenderControls(first),
     mode,
     image_b64: await readFileBase64(first),
     motion_positive: prompt,
@@ -1149,6 +1164,7 @@ function applyVideoEngine() {
   updateH3Notes();
   updateWanAdvancedState();
   updateWanModelState();
+  updateWanGuidance();
 }
 
 
@@ -1164,6 +1180,7 @@ function sendSelectedVideoToTimeline() {
 }
 
 function initVideoTab() {
+  initWanGuidance();
   refreshVideoJobs = initVideoJobs(jobs => {
     const before = videoStatuses;
     videoStatuses = new Map(jobs.map(job => [job.gen_id, job.status]));

@@ -25,7 +25,7 @@ from app.enhancer import (
 )
 from app.h3_prompt import write_h3_prompt
 from app.llm_server import LlamaServerManager
-from app.motion import write_motion
+from app.motion import wan_guidance, write_motion
 from app.oc_traits import build_prompt
 from app.preprompts import DEFAULT_FAMILY, DEFAULT_PREPROMPT
 from app.registry import PROMPT_PROFILES
@@ -384,6 +384,7 @@ def api_motion(request: Request, payload: dict = Body(...)) -> Any:
         llm=llm,
         focus=payload.get("focus"),
         strength=payload.get("strength"),
+        guidance=wan_guidance(payload),
     )
 
 
