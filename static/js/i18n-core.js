@@ -17,6 +17,7 @@ export const LOCALE_LABELS = {
 
 const PATTERNS = {
   en: [
+    [/^Tiempo de espera agotado \((\d+) ms\)$/, "Request timed out ($1 ms)"],
     [/^Todos \((\d+)\)$/, "All ($1)"],
     [/^Imagen \((\d+)\)$/, "Image ($1)"],
     [/^Editores \((\d+)\)$/, "Editors ($1)"],

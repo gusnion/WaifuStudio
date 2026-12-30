@@ -44,10 +44,10 @@ function setup(t, fetch) {
   const updates = [];
   const refresh = initVideoJobs(jobs => updates.push(jobs));
   const rows = get("video-jobs-list").children;
-  async function tick() {
+  async function tick(ms = 2000) {
     assert.equal(timers.size, 1);
     const [timer] = timers;
-    assert.equal(timer.ms, 2000);
+    assert.equal(timer.ms, ms);
     timers.delete(timer);
     await timer.fn();
   }
@@ -185,10 +185,100 @@ test("una respuesta tardía no restaura trabajos terminados", async t => {
   const stale = refresh();
   const old = release;
   const current = refresh();
+  assert.equal(fetch.mock.calls[0].arguments[1].signal.aborted, true);
   release(Response.json({ items: [] }));
   await current;
   old(Response.json({ items: [{ job_id: "stale", gen_id: 1, kind: "video", status: "queued" }] }));
   await stale;
   assert.equal(rows.length, 0);
   assert.equal(timers.size, 0);
+});
+
+test("una espera agotada conserva la última lectura y se recupera en el siguiente sondeo", async t => {
+  let time = "12:00:00";
+  t.mock.method(Date.prototype, "toLocaleTimeString", () => time);
+  const job = { job_id: "one", gen_id: 1, kind: "video", status: "running", progress: { percent: 33 } };
+  let blocked = false;
+  const { refresh, rows, video, tick, get, updates } = setup(t, async (_, { signal }) => {
+    if (blocked) return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+    return Response.json({ items: [job] });
+  });
+  video.active = true;
+  await refresh();
+  const row = rows[0];
+  const checked = get("video-jobs-checked");
+  const error = get("video-jobs-error");
+  time = "12:00:17";
+  blocked = true;
+  const waiting = tick();
+  await tick(15000);
+  await waiting;
+  assert.equal(updates.length, 1);
+  assert.equal(rows[0], row);
+  assert.equal(row.children[3].value, 33);
+  assert.equal(checked.textContent, "Last checked 12:00:00");
+  assert.equal(error.textContent, "Queue update timed out. Retrying…");
+  setCurrentLang("es");
+  window.dispatchEvent(new Event("waifu:language-changed"));
+  assert.match(error.textContent, /tiempo de espera.*Reintentando/);
+  assert.equal(checked.textContent, "Última consulta 12:00:00");
+  blocked = false;
+  job.progress.percent = 60;
+  await tick();
+  assert.equal(row.children[3].value, 60);
+  assert.equal(error.hidden, true);
+  assert.equal(checked.textContent, "Última consulta 12:00:17");
+});
+
+test("un fallo parcial de la API antigua conserva solo los vídeos aún en cola", async t => {
+  let failed = false;
+  const items = [
+    { job_id: "one", gen_id: 1, status: "running" },
+    { job_id: "two", gen_id: 2, status: "queued" },
+  ];
+  const { refresh, rows, video, tick, get } = setup(t, async path => {
+    if (path === "/api/jobs") return Response.json({ items });
+    if (failed) throw new TypeError("connection lost");
+    return Response.json({ status: "running", progress: { percent: 40 } });
+  });
+  state.videoViewer.items = [{ id: 1, kind: "video" }, { id: 2, kind: "video" }];
+  video.active = true;
+  await refresh();
+  const first = rows[0];
+  items.pop();
+  failed = true;
+  await tick();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0], first);
+  assert.equal(first.children[3].value, 40);
+  assert.equal(get("video-jobs-error").textContent, "Could not refresh the queue. Retrying…");
+  items.pop();
+  await tick();
+  assert.equal(get("video-jobs").hidden, true);
+});
+
+test("ocultar la ventana cancela las consultas y no reenvía las acciones", async t => {
+  let posts = 0;
+  const { refresh, video, rows, timers, get } = setup(t, async (_, { method, signal }) => {
+    if (method === "POST") {
+      posts++;
+      return Response.json({ error: "No disponible" }, { status: 409 });
+    }
+    if (posts) return new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+    return Response.json({ items: [{ job_id: "one", gen_id: 1, status: "queued", kind: "video" }] });
+  });
+  video.active = true;
+  await refresh();
+  const action = rows[0].children[2].click();
+  await new Promise(resolve => setImmediate(resolve));
+  document.hidden = true;
+  await document.visibilitychange();
+  await action;
+  assert.equal(posts, 1);
+  assert.equal(timers.size, 0);
+  assert.equal(get("video-jobs-error").textContent, "#1 · No disponible");
 });

@@ -80,21 +80,24 @@ export function initVideoJobs(onChange) {
   if (!panel) return;
   const list = $("video-jobs-list");
   const error = $("video-jobs-error");
+  const checked = $("video-jobs-checked");
   const rows = new Map();
   const metadata = new Map();
   const busy = new Set();
   const cancelled = new Set();
   const visible = () => $("panel-video").classList.contains("active") && !document.hidden;
-  let timer, revision = 0, jobs = [], actionError = "";
+  let timer, reader, lastChecked, readError, actionError;
+  let jobs = [];
 
   // Compatibilidad con el servidor anterior, que solo enumera IDs y estados.
-  async function readJob(job) {
+  async function readJob(job, signal) {
     const { job_id: id, gen_id: gen } = job;
     if (!id || gen == null || cancelled.has(id)) return null;
     let info = metadata.get(id);
     let item = state.videoViewer.items.find(item => item.id === gen);
     if (!info) {
-      if (!item?.kind && !job.kind) item = await api(`/api/gallery/${encodeURIComponent(gen)}`, { timeoutMs });
+      if (!item?.kind && !job.kind) item = await api(`/api/gallery/${encodeURIComponent(gen)}`, { timeoutMs, signal });
+      if (signal.aborted) return null;
       info = { kind: job.kind || item?.kind, steps: item?.params?.steps, created_at: item?.created_at };
       if (item || info.kind !== "video") metadata.set(id, info);
     }
@@ -103,13 +106,22 @@ export function initVideoJobs(onChange) {
     if (info.kind !== "video") return null;
     job = { ...info, ...job };
     if (job.progress || job.status !== "running") return job;
-    const detail = await api(jobPath(id), { timeoutMs });
+    const detail = await api(jobPath(id), { timeoutMs, signal });
     return detail.status === "running" ? { ...job, progress: detail.progress } : null;
   }
 
-  function render(message = actionError) {
-    error.textContent = message;
+  function render() {
+    const messages = [];
+    if (actionError) messages.push(`#${actionError.gen} · ${tr(actionError.message)}`);
+    if (readError) {
+      messages.push(tr(readError.name === "TimeoutError"
+        ? "La consulta de la cola agotó el tiempo de espera. Reintentando…"
+        : "No se pudo actualizar la cola. Reintentando…"));
+    }
+    const message = messages.join(" · ");
+    if (error.textContent !== message) error.textContent = message;
     error.hidden = !message;
+    if (checked && lastChecked) checked.textContent = `${tr("Última consulta")} ${lastChecked}`;
     panel.hidden = !jobs.length && !message;
     $("video-jobs-count").textContent = String(jobs.length);
     for (const [id, row] of rows) {
@@ -130,53 +142,64 @@ export function initVideoJobs(onChange) {
 
   async function act(id, action) {
     if (busy.has(id)) return;
+    const gen = jobs.find(job => job.job_id === id)?.gen_id;
     busy.add(id);
-    actionError = "";
+    actionError = null;
     render();
     try {
       const result = await api(`${jobPath(id)}/${action}`, { method: "POST", timeoutMs });
       // El servidor anterior conserva los cancelados en /api/jobs hasta su turno.
-      if (result?.status === "cancelled") cancelled.add(id);
+      if (result?.status === "cancelled") {
+        cancelled.add(id);
+        jobs = jobs.filter(job => job.job_id !== id);
+      }
     } catch (err) {
-      actionError = `#${jobs.find(job => job.job_id === id)?.gen_id ?? "?"} · ${err.message}`;
+      actionError = { gen, message: err.message };
     } finally {
       busy.delete(id);
+      render();
       await refresh();
     }
   }
 
   async function refresh() {
     clearTimeout(timer);
-    const request = ++revision;
+    // Solo se sustituyen las lecturas. Nunca abortar ni reenviar una acción.
+    reader?.abort();
     if (!visible()) return;
-    let retry = false;
+    reader = new AbortController();
+    const { signal } = reader;
     try {
-      const { items } = await api("/api/jobs", { timeoutMs });
-      if (request !== revision || !visible()) return;
-      const results = await Promise.allSettled(items.map(readJob));
-      if (request !== revision || !visible()) return;
-      retry = results.some(result => result.status === "rejected" && result.reason?.status !== 404);
-      const checked = $("video-jobs-checked");
-      if (checked && !retry) checked.textContent = `${tr("Última consulta")} ${new Date().toLocaleTimeString()}`;
+      const { items } = await api("/api/jobs", { timeoutMs, signal });
+      if (signal.aborted || !visible()) return;
+      const results = await Promise.allSettled(items.map(job => readJob(job, signal)));
+      if (signal.aborted || !visible()) return;
       const current = new Set(items.map(item => item.job_id));
       for (const id of metadata.keys()) if (!current.has(id)) metadata.delete(id);
       for (const id of cancelled) if (!current.has(id)) cancelled.delete(id);
-      jobs = results.map(result => result.value).filter(Boolean);
+      readError = null;
+      jobs = results.map((result, index) => {
+        if (result.status === "fulfilled") return result.value;
+        if (result.reason?.status === 404) return null;
+        readError ??= result.reason;
+        return jobs.find(job => job.job_id === items[index].job_id);
+      }).filter(Boolean);
+      if (!readError) lastChecked = new Date().toLocaleTimeString();
       jobs.sort((a, b) => Number(b.is_active ?? b.status === "running") - Number(a.is_active ?? a.status === "running"));
-      render(retry ? tr("No se pudo actualizar la cola") : actionError);
+      render();
       onChange(jobs);
     } catch (err) {
-      if (request !== revision || !visible()) return;
-      retry = true;
-      render(`${tr("No se pudo actualizar la cola")} · ${err.message}`);
+      if (signal.aborted || !visible()) return;
+      readError = err;
+      render();
     } finally {
-      if (request === revision && visible() && (jobs.length || retry)) {
+      if (!signal.aborted && visible() && (jobs.length || readError)) {
         timer = setTimeout(refresh, 2000);
       }
     }
   }
 
   document.addEventListener("visibilitychange", refresh);
-  window.addEventListener("waifu:language-changed", () => render());
+  window.addEventListener("waifu:language-changed", render);
   return refresh;
 }

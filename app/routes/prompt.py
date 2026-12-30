@@ -232,8 +232,10 @@ async def api_prompt_insert(payload: dict = Body(...)) -> Any:
     return {"text": insert_tag(text, tag, payload.get("zone"))}
 
 
+# Las llamadas síncronas al LLM deben ejecutarse en el pool de FastAPI
+# para que la cola y sus controles sigan respondiendo durante la inferencia.
 @router.post("/api/enhance")
-async def api_enhance(request: Request, payload: dict = Body(...)) -> Any:
+def api_enhance(request: Request, payload: dict = Body(...)) -> Any:
     llm = request.app.state.llm
     rating = payload.get("rating")
     if rating is None:
@@ -283,7 +285,7 @@ async def api_enhance(request: Request, payload: dict = Body(...)) -> Any:
 
 
 @router.post("/api/prompt/enhance_zones")
-async def api_prompt_enhance_zones(request: Request, payload: dict = Body(...)) -> Any:
+def api_prompt_enhance_zones(request: Request, payload: dict = Body(...)) -> Any:
     """«Mejorar prompt» por zonas (M9-C3a): positivo clasificado para el editor.
 
     Valida `text` no vacío, `zone` (si viene) de `ZONE_ORDER`, `strength`
@@ -372,7 +374,7 @@ async def api_prompt_enhance_zones(request: Request, payload: dict = Body(...)) 
 
 
 @router.post("/api/motion")
-async def api_motion(request: Request, payload: dict = Body(...)) -> Any:
+def api_motion(request: Request, payload: dict = Body(...)) -> Any:
     llm = request.app.state.llm
     if llm is None:
         return JSONResponse(status_code=503, content={"error": "LLM no disponible"})
@@ -386,7 +388,7 @@ async def api_motion(request: Request, payload: dict = Body(...)) -> Any:
 
 
 @router.post("/api/video/h3_prompt")
-async def api_video_h3_prompt(request: Request, payload: dict = Body(...)) -> Any:
+def api_video_h3_prompt(request: Request, payload: dict = Body(...)) -> Any:
     llm = request.app.state.llm
     if llm is None:
         return JSONResponse(status_code=503, content={"error": "LLM no disponible"})
@@ -414,7 +416,7 @@ async def api_video_h3_prompt(request: Request, payload: dict = Body(...)) -> An
 
 
 @router.get("/api/vision/status")
-async def api_vision_status(request: Request) -> dict:
+def api_vision_status(request: Request) -> dict:
     vision_service = getattr(request.app.state, "vision", None)
     if vision_service is None:
         cfg = request.app.state.config
@@ -425,7 +427,7 @@ async def api_vision_status(request: Request) -> dict:
 
 
 @router.get("/api/llm/status")
-async def api_llm_status() -> dict:
+def api_llm_status() -> dict:
     """Estado del LLM: externo si `WAIFU_LLM_URL`; si no, gestionado (M12-3)."""
     return _get_manager().status()
 

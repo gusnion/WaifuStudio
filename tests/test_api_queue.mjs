@@ -36,7 +36,8 @@ globalThis.CustomEvent = class CustomEvent {
 };
 
 const { state } = await import("../static/js/state.js");
-const { api, enqueueJobs } = await import("../static/js/api.js");
+const { api, enqueueJobs, pollJob } = await import("../static/js/api.js");
+const { setCurrentLang } = await import("../static/js/i18n-core.js");
 
 console.log("=== Ejecutando pruebas unitarias de recuperación de cola frontend (BUG-QUEUE-01) ===");
 
@@ -186,6 +187,7 @@ console.log("=== Ejecutando pruebas unitarias de recuperación de cola frontend 
   }
 
   assert.ok(caughtError, "api() debe rechazar cuando expira timeoutMs");
+  assert.equal(caughtError.name, "TimeoutError");
   assert.equal(caughtError.status, 0, "Error de timeout debe tener status 0");
   assert.ok(
     caughtError.message.includes("Tiempo de espera agotado") && caughtError.message.includes("50 ms"),
@@ -269,6 +271,51 @@ console.log("=== Ejecutando pruebas unitarias de recuperación de cola frontend 
   assert.equal(caughtError.status, 409, "El error debe mantener el status HTTP 409");
   assert.equal(caughtError.message, "motivo", "Error.message debe coincidir con data.detail");
   console.log("✔ Test 6: api() extrae detail de FastAPI en HTTP 409 y mantiene status");
+}
+
+// También puede vencer el plazo después de recibir la cabecera HTTP.
+{
+  setCurrentLang("en");
+  globalThis.fetch = async (_url, { signal }) => ({
+    ok: true,
+    json: () => new Promise((_resolve, reject) => {
+      signal.throwIfAborted();
+      signal.addEventListener("abort", () => reject(signal.reason));
+    }),
+  });
+  await assert.rejects(api("/api/jobs", { timeoutMs: 40 }), {
+    name: "TimeoutError", message: "Request timed out (40 ms)", status: 0,
+  });
+  const caller = new AbortController();
+  const request = api("/api/jobs", { timeoutMs: 5000, signal: caller.signal });
+  caller.abort();
+  await assert.rejects(request, { name: "AbortError" });
+}
+
+// La lectura agotada no debe completar el trabajo ni reenviar su generación.
+{
+  let calls = 0;
+  const statuses = [];
+  const results = [];
+  globalThis.fetch = async (path, opts) => {
+    assert.equal(path, "/api/jobs/slow");
+    assert.equal(opts.method, undefined);
+    if (++calls === 1) throw new DOMException("Timeout", "TimeoutError");
+    return Response.json({ status: "done", outputs: [] });
+  };
+  await pollJob("slow", text => statuses.push(text), job => results.push(job.status), null, false);
+  assert.equal(calls, 2);
+  assert.equal(statuses[0], "The status check timed out. Retrying…");
+  assert.deepEqual(results, ["done"]);
+  calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw new DOMException("Timeout", "TimeoutError");
+  };
+  await pollJob("slow", text => statuses.push(text), job => results.push(job.status), null, false);
+  assert.equal(calls, 3);
+  assert.equal(statuses.at(-1), "Could not check the job status. Check the gallery.");
+  assert.deepEqual(results, ["done"]);
 }
 
 console.log("=== TODOS LOS TESTS DE RECUPERACIÓN DE COLA PASARON EXITOSAMENTE ===");

@@ -6,7 +6,9 @@ import base64
 import json
 import re
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -164,6 +166,28 @@ class ServerVideoTestCase(unittest.TestCase):
 
 
 class MotionRouteTests(ServerVideoTestCase):
+    def test_la_cola_responde_mientras_el_llm_genera_movimiento(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_llm(*args, **kwargs):
+            started.set()
+            release.wait(5)
+            return "Slow zoom."
+
+        # El contexto comparte el mismo bucle de eventos entre las dos peticiones.
+        with self.make_client(llm=slow_llm) as client, ThreadPoolExecutor(max_workers=2) as pool:
+            motion = pool.submit(client.post, "/api/motion", json={"text": "zoom"})
+            try:
+                self.assertTrue(started.wait(2))
+                queue = pool.submit(client.get, "/api/jobs").result(timeout=2)
+                self.assertEqual(queue.status_code, 200)
+                self.assertIn("items", queue.json())
+                self.assertFalse(motion.done())
+            finally:
+                release.set()
+            self.assertEqual(motion.result(timeout=2).status_code, 200)
+
     def test_sin_llm_503(self):
         response = self.make_client().post("/api/motion", json={"text": "la chica camina"})
         self.assertEqual(response.status_code, 503)
