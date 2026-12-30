@@ -7,6 +7,8 @@ socket. El proceso falso simula vivo/muerto y registra terminate/kill.
 from __future__ import annotations
 
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -19,6 +21,7 @@ from app.enhancer import LLM_URL_ENV
 from app.llm_server import (
     DEFAULT_PORT,
     DEFAULT_THREADS,
+    IDLE_SECONDS_ENV,
     LEGACY_MMPROJ_REL,
     LEGACY_MODEL_REL,
     MMPROJ_ENV,
@@ -103,7 +106,7 @@ class ManagerTestCase(unittest.TestCase):
         env = mock.patch.dict(os.environ)
         env.start()
         self.addCleanup(env.stop)
-        for name in (LLM_URL_ENV, PORT_ENV, THREADS_ENV, MODEL_ENV, MMPROJ_ENV):
+        for name in (LLM_URL_ENV, PORT_ENV, THREADS_ENV, IDLE_SECONDS_ENV, MODEL_ENV, MMPROJ_ENV):
             os.environ.pop(name, None)
 
     def make_tree(self):
@@ -121,6 +124,7 @@ class ManagerTestCase(unittest.TestCase):
 class ExternalModeTests(ManagerTestCase):
     def test_ensure_devuelve_la_url_externa_sin_probe_ni_spawn(self):
         os.environ[LLM_URL_ENV] = "http://otro:9000"
+        os.environ[IDLE_SECONDS_ENV] = "60"
         probe_fn = FakeProbe(["offline"])
         spawn = FakeSpawn()
         manager = self.make_manager(
@@ -420,7 +424,124 @@ class StopTests(ManagerTestCase):
         self.assertTrue(handle.closed)
 
 
+class ManagedChildTests(ManagerTestCase):
+    def test_otras_plataformas_no_crean_grupo_de_windows(self):
+        self.make_tree()
+        manager = self.make_manager(probe_fn=FakeProbe(["offline", "ready"]))
+        jobs = mock.Mock()
+        with (
+            mock.patch.object(sys, "platform", "linux"),
+            mock.patch.dict(sys.modules, {"app.windows_job": jobs}),
+            mock.patch.object(subprocess, "Popen", return_value=FakeProc()) as spawn,
+        ):
+            manager.ensure()
+        jobs.KillOnCloseJob.assert_not_called()
+        self.assertEqual(spawn.call_args.kwargs["creationflags"], 0)
+        self.assertIn("LD_LIBRARY_PATH", spawn.call_args.kwargs["env"])
+
+    def test_cierre_libera_un_solo_grupo_para_el_proceso_propio(self):
+        self.make_tree()
+        proc = FakeProc()
+        proc._handle = 123
+        jobs = mock.Mock()
+        with (
+            mock.patch.object(sys, "platform", "win32"),
+            mock.patch.dict(sys.modules, {"app.windows_job": jobs}),
+            mock.patch.object(subprocess, "Popen", return_value=proc),
+        ):
+            reused = self.make_manager(probe_fn=FakeProbe(["ready"]))
+            reused.ensure()
+            reused.stop()
+            jobs.KillOnCloseJob.assert_not_called()
+            manager = self.make_manager(probe_fn=FakeProbe(["offline", "ready"]))
+            manager.ensure()
+            manager.ensure()
+            jobs.KillOnCloseJob.assert_called_once_with()
+            job = jobs.KillOnCloseJob.return_value
+            job.assign.assert_called_once_with(123)
+            job.close.assert_not_called()
+            manager.stop()
+            manager.stop()
+            self.assertEqual(proc.terminated, 1)
+            self.assertEqual(proc.waits, [10])
+            job.close.assert_called_once_with()
+
+    def test_error_al_asignar_detiene_al_hijo_y_cierra_grupo_y_log(self):
+        self.make_tree()
+        proc = FakeProc()
+        proc._handle = 456
+        jobs = mock.Mock()
+        job = jobs.KillOnCloseJob.return_value
+        job.assign.side_effect = OSError("asignación rechazada")
+        manager = self.make_manager(probe_fn=FakeProbe(["offline", "ready"]))
+        with (
+            mock.patch.object(sys, "platform", "win32"),
+            mock.patch.dict(sys.modules, {"app.windows_job": jobs}),
+            mock.patch.object(subprocess, "Popen", return_value=proc) as spawn,
+            self.assertRaisesRegex(EngineError, "asignación rechazada"),
+        ):
+            manager.ensure()
+        self.assertTrue(spawn.call_args.kwargs["stdout"].closed)
+        self.assertFalse(manager.managed)
+        self.assertFalse(manager.active)
+        self.assertEqual(proc.terminated, 1)
+        self.assertEqual(proc.waits, [10])
+        job.close.assert_called_once_with()
+
+    @unittest.skipUnless(sys.platform == "win32", "Requiere Job Objects de Windows")
+    def test_salida_abrupta_del_padre_termina_al_hijo(self):
+        import _winapi
+
+        # Dos Python desechables, sin modelos ni puertos. El hijo caduca por sí
+        # solo incluso si falla el mecanismo de cierre que estamos probando.
+        script = """
+import os, sys
+from app.llm_server import LlamaServerManager
+manager = LlamaServerManager(sys.argv[1])
+manager._command = lambda: [sys._base_executable, "-IB", "-c", "import time; time.sleep(12)"]
+manager._start()
+print(manager._proc.pid, flush=True)
+sys.stdin.readline()
+os._exit(71)
+"""
+        with subprocess.Popen(
+            [sys.executable, "-B", "-c", script, str(self.root)],
+            cwd=Path(__file__).resolve().parents[1],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        ) as parent:
+            try:
+                child_pid = int(parent.stdout.readline())
+                child = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, child_pid)
+                self.addCleanup(_winapi.CloseHandle, child)
+                self.addCleanup(_winapi.WaitForSingleObject, child, 13000)
+                self.assertEqual(_winapi.WaitForSingleObject(child, 250), _winapi.WAIT_TIMEOUT)
+                parent.communicate("\n", timeout=5)
+                self.assertEqual(parent.returncode, 71)
+                self.assertEqual(_winapi.WaitForSingleObject(child, 3000), _winapi.WAIT_OBJECT_0)
+            finally:
+                if parent.poll() is None:
+                    parent.terminate()
+
+
 class EnvSettingsTests(ManagerTestCase):
+    def test_reposo_por_defecto_solo_en_windows(self):
+        manager = self.make_manager()
+        with mock.patch.object(llm_server_module.sys, "platform", "win32"):
+            command = manager._command()
+            self.assertEqual(command[command.index("--sleep-idle-seconds") + 1], "60")
+        for platform in ("linux", "darwin"):
+            with self.subTest(platform=platform), mock.patch.object(llm_server_module.sys, "platform", platform):
+                self.assertNotIn("--sleep-idle-seconds", manager._command())
+
+    def test_reposo_configurable_y_desactivable_para_versiones_anteriores(self):
+        with mock.patch.object(llm_server_module.sys, "platform", "win32"):
+            os.environ[IDLE_SECONDS_ENV] = "120"
+            command = self.make_manager()._command()
+            self.assertEqual(command[command.index("--sleep-idle-seconds") + 1], "120")
+            os.environ[IDLE_SECONDS_ENV] = "0"
+            self.assertNotIn("--sleep-idle-seconds", self.make_manager()._command())
+
     def test_puerto_y_threads_por_env_y_por_parametro(self):
         os.environ[PORT_ENV] = "9911"
         os.environ[THREADS_ENV] = "3"

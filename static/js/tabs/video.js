@@ -24,10 +24,17 @@ import {
   setVideoProgress,
   getThumbsCapacity,
 } from "../dom.js";
-import { api, postJson, pollJob, cancelJob, enqueueJobs } from "../api.js";
-import { t } from "../i18n.js";
+import { postJson, enqueueJobs } from "../api.js";
+import { initVideoJobs, renderGenerationProgress, videoJobLabel } from "./video_jobs.js";
+import { t, translateText } from "../i18n.js";
+import { createGalleryReader, isGalleryPending } from "./gallery_refresh.js";
+import {
+  initWanGuidance, setWanGuidance, updateWanGuidance, restoreWanMask, wanRenderControls,
+} from "../components/wan_guidance.js";
 import {
   defaultH3Seconds,
+  fillH3Seconds,
+  wanFramesForSeconds,
   selectedH3Profile,
   selectedH3Size,
   fillH3Sizes,
@@ -38,6 +45,9 @@ import {
 } from "./video_h3.js";
 
 let v2vPreviewObjectUrl = null;
+let refreshVideoJobs;
+let videoJobs = new Map();
+const pendingThumbs = new Map();
 const videoPreviewObjectUrls = new Map();
 
 function clearVideoInputPreview(wrapId) {
@@ -94,6 +104,23 @@ function videoEngineLabel(item) {
   return `${engine}/${mode}`;
 }
 
+function videoJob(item) {
+  return item.live_job || videoJobs.get(item.id) || { gen_id: item.id, status: item.status };
+}
+
+function updateVideoProgress(items) {
+  for (const item of items) {
+    const thumb = pendingThumbs.get(item.id);
+    if (!thumb) continue;
+    thumb.item.live_job = item.live_job;
+    const job = videoJob(item);
+    renderGenerationProgress(thumb.host, job, true);
+    if (item.id === state.videoViewer.selectedId) {
+      renderGenerationProgress($("video-preview-empty"), job);
+    }
+  }
+}
+
 function updateVideoPreview() {
   const item = selectedVideoView();
   const url = videoViewUrl(item);
@@ -112,11 +139,14 @@ function updateVideoPreview() {
     video.removeAttribute("src");
     video.classList.add("hidden");
     empty.classList.remove("hidden");
-    empty.textContent = item
-      ? item.status === "error"
-        ? "Sin resultado (error)"
-        : "Sin resultado"
-      : "Sin videos";
+    if (item && isGalleryPending(item)) {
+      renderGenerationProgress(empty, videoJob(item));
+    } else {
+      empty.classList.remove("generation-progress");
+      empty.textContent = !item ? "Sin videos"
+        : item.status === "error" ? "Sin resultado (error)"
+        : videoJobLabel(item.status);
+    }
   }
   const info = $("video-preview-info");
   info.textContent = item
@@ -127,6 +157,7 @@ function updateVideoPreview() {
 }
 
 function renderVideoThumbs() {
+  pendingThumbs.clear();
   const container = $("video-thumbs");
   container.replaceChildren();
   const viewer = state.videoViewer;
@@ -140,6 +171,7 @@ function renderVideoThumbs() {
   }
   for (const item of items) {
     const selected = item.id === viewer.selectedId;
+    const status = item.status;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "video-thumb";
@@ -164,20 +196,16 @@ function renderVideoThumbs() {
         { once: true }
       );
       button.appendChild(thumb);
-    } else if (item.status === "queued" || item.status === "running") {
+    } else if (isGalleryPending(item)) {
       const pending = document.createElement("span");
-      pending.className = `thumb-pending is-${item.status}`;
-      const spinner = document.createElement("span");
-      spinner.className = "queue-spinner";
-      const label = document.createElement("span");
-      label.textContent = item.status === "running" ? "Generando" : "En cola";
-      pending.appendChild(spinner);
-      pending.appendChild(label);
+      pending.className = "thumb-pending";
+      pendingThumbs.set(item.id, { item, host: pending });
+      renderGenerationProgress(pending, videoJob(item), true);
       button.appendChild(pending);
     } else {
       const missing = document.createElement("span");
       missing.className = "thumb-missing";
-      missing.textContent = item.status === "error" ? "Error" : "Sin resultado";
+      missing.textContent = status === "error" ? "Error" : videoJobLabel(status);
       button.appendChild(missing);
     }
     button.addEventListener("click", () => {
@@ -198,16 +226,23 @@ function renderVideoViewer() {
   $("video-next-page").disabled = viewer.page >= viewer.total;
 }
 
-async function loadVideoViewer({ selectNewest = false } = {}) {
+const readVideoPage = createGalleryReader(
+  "panel-video", () => loadVideoViewer({ background: true }), updateVideoProgress
+);
+
+async function loadVideoViewer({ selectNewest = false, background = false } = {}) {
+  if (!background) refreshVideoJobs?.();
   const viewer = state.videoViewer;
   const pageSize = getThumbsCapacity("video-thumbs");
   viewer.pageSize = pageSize;
   viewer.page = Math.max(1, viewer.page);
   const offset = (viewer.page - 1) * pageSize;
   try {
-    const data = await api(
-      `/api/gallery?kind=video&limit=${pageSize}&offset=${offset}`
+    const data = await readVideoPage(
+      `/api/gallery?kind=video&limit=${pageSize}&offset=${offset}`,
+      background
     );
+    if (!data) return;
     const raw = data.items || [];
     const count = Number(data.count);
     const total = Number.isFinite(count) && count > 0 ? count : raw.length;
@@ -380,6 +415,7 @@ function videoReuseParams(params = {}) {
     ref_video,
     preset,
     wan_model,
+    wan_optimize: p.wan_optimize === true,
     steps: wanSteps,
     shift: wanShift,
     motion_negative: motionNegative,
@@ -402,6 +438,14 @@ async function applyVideoSavedFrames(params) {
     }
   }
 
+  if (saved.motion_mask && first && $("video-image")?.files?.length) {
+    try {
+      await restoreWanMask(saved.motion_mask);
+    } catch (error) {
+      warnings.push(error.message);
+    }
+  }
+  syncVideoFirstFrameState();
   // BUG-VIDEO-03: Restaura params.ref_images en state.videoRefs y refresca UI
   clearVideoRefs();
   const refImages = Array.isArray(saved.ref_images)
@@ -472,6 +516,8 @@ async function reuseVideoGeneration(item) {
   $("video-mode").value = reused.mode;
   if ($("video-wan-preset")) setSelectValue($("video-wan-preset"), reused.preset);
   if ($("video-wan-model")) setSelectValue($("video-wan-model"), reused.wan_model);
+  if ($("video-wan-optimize")) $("video-wan-optimize").checked = reused.wan_optimize;
+  setWanGuidance(params);
   if ($("video-h3-aspect")) {
     setSelectValue(
       $("video-h3-aspect"),
@@ -494,8 +540,9 @@ async function reuseVideoGeneration(item) {
   setSelectValue($("video-h3-variant"), reused.variant);
 
   $("video-h3-sage").checked = reused.sage;
-  if (reused.seconds != null && state.videoH3Seconds.includes(reused.seconds)) {
-    $("video-h3-seconds").value = String(reused.seconds);
+  if (reused.seconds != null) {
+    fillH3Seconds();
+    setSelectValue($("video-h3-seconds"), String(reused.seconds));
   }
   if (reused.width != null && reused.height != null) {
     setSelectValue($("video-h3-size"), `${reused.width}x${reused.height}`);
@@ -558,7 +605,9 @@ function startNewVideo() {
   if ($("video-engine")) $("video-engine").value = "wan";
   if ($("video-mode")) $("video-mode").value = "i2v";
   if ($("video-wan-model")) setSelectValue($("video-wan-model"), "nsfw_aio");
+  if ($("video-wan-optimize")) $("video-wan-optimize").checked = true;
   if ($("video-wan-preset")) setSelectValue($("video-wan-preset"), "rapido");
+  setWanGuidance();
   if ($("video-negative")) $("video-negative").value = "";
   if ($("video-wan-sampler")) setSelectValue($("video-wan-sampler"), "euler");
   if ($("video-wan-scheduler")) setSelectValue($("video-wan-scheduler"), "simple");
@@ -695,6 +744,7 @@ async function addVideoRefs(fileList) {
 }
 
 function syncVideoFirstFrameState() {
+  updateWanGuidance();
   const mode = $("video-mode")?.value || "i2v";
   const hasImage = Boolean($("video-image")?.files?.length);
   const btn = $("btn-video-generate");
@@ -767,6 +817,8 @@ async function generateWanVideo() {
   const payload = {
     engine: "wan",
     wan_model: wanModel,
+    wan_optimize: $("video-wan-optimize")?.checked === true,
+    ...wanRenderControls(first),
     mode,
     image_b64: await readFileBase64(first),
     motion_positive: prompt,
@@ -823,10 +875,9 @@ async function generateWanVideo() {
     reloadVideoViewerFirstPage().catch(() => {});
     await enqueueJobs(data.job_id, {
       statusFn: setVideoJobStatus,
-      onDone: reloadVideoViewerFirstPage,
+      onDone: () => loadVideoViewer(),
       progressFn: setVideoProgress,
-      manageCancel: true,
-      cancelButtonId: "btn-video-cancel",
+      manageCancel: false,
     });
   } catch (error) {
     setVideoStatus(error.message, true);
@@ -948,10 +999,9 @@ async function generateVideo() {
     reloadVideoViewerFirstPage().catch(() => {});
     await enqueueJobs(data.job_id, {
       statusFn: setVideoJobStatus,
-      onDone: reloadVideoViewerFirstPage,
+      onDone: () => loadVideoViewer(),
       progressFn: setVideoProgress,
-      manageCancel: true,
-      cancelButtonId: "btn-video-cancel",
+      manageCancel: false,
     });
   } catch (error) {
     setVideoStatus(error.message, true);
@@ -995,9 +1045,8 @@ function updateWanResolutionOptions() {
     select.appendChild(option);
   }
   const values = [...select.options].map((opt) => opt.value);
-  select.value = values.includes(previous)
-    ? previous
-    : WAN_MANUAL_RESOLUTIONS[aspect][0].join("x");
+  const rotated = previous.split("x").reverse().join("x");
+  select.value = values.includes(previous) ? previous : values.includes(rotated) ? rotated : values[0];
 }
 
 function updateWanModelState() {
@@ -1039,6 +1088,7 @@ function updateWanAdvancedState() {
   }
   const details = $("video-wan-advanced");
   if (details && manual) details.open = true;
+  updateWanSizeInfo();
 }
 
 function updateWanSizeInfo() {
@@ -1052,8 +1102,15 @@ function updateWanSizeInfo() {
     const parts = resolution.split("x").map(Number);
     if (parts.length === 2 && parts.every(Number.isFinite)) size = parts;
   }
-  el.textContent = `Salida Wan: ${size[0]}×${size[1]} (${aspect === "vertical" ? "vertical 9:16" : "horizontal 16:9"})`;
-  updateWanAdvancedState();
+  const seconds = Number($("video-h3-seconds")?.value || 5);
+  const steps = WAN_PRESET_DEFAULTS[preset]?.steps ?? Number($("video-wan-steps")?.value || 20);
+  el.textContent = [
+    `${seconds} s`,
+    `${wanFramesForSeconds(seconds)} ${translateText("fotogramas")}`,
+    `${VIDEO_FPS} fps`,
+    size.join("×"),
+    `${steps} ${translateText(steps === 1 ? "paso" : "pasos")}`,
+  ].join(" · ");
 }
 
 function applyVideoEngine() {
@@ -1100,7 +1157,7 @@ function applyVideoEngine() {
 
   const h3Only = [
     "video-h3-profile-field",
-    "video-h3-profile-field",
+    "video-h3-seconds-info",
     "video-h3-size-field",
     "video-h3-res-badge-wrap",
     "video-h3-encoder-field",
@@ -1113,8 +1170,9 @@ function applyVideoEngine() {
     const el = $(id);
     if (el) el.style.display = isWan ? "none" : "";
   }
-  const wanPreset = $("video-wan-preset-field");
-  if (wanPreset) wanPreset.style.display = isWan ? "" : "none";
+  for (const id of ["video-wan-preset-field", "video-wan-optimize-field", "video-wan-size-info"]) {
+    if ($(id)) $(id).style.display = isWan ? "" : "none";
+  }
 
   if (mode === "ref2va" || mode === "v2v") {
     setSelectValue($("video-h3-profile"), "ref2va");
@@ -1124,8 +1182,9 @@ function applyVideoEngine() {
   updateH3Variants();
   updateH3SecondsAvailability();
   updateH3Notes();
-  updateWanSizeInfo();
+  updateWanAdvancedState();
   updateWanModelState();
+  updateWanGuidance();
 }
 
 
@@ -1141,6 +1200,16 @@ function sendSelectedVideoToTimeline() {
 }
 
 function initVideoTab() {
+  initWanGuidance();
+  refreshVideoJobs = initVideoJobs(jobs => {
+    const before = videoJobs;
+    videoJobs = new Map(jobs.map(job => [job.gen_id, job]));
+    const items = state.videoViewer.items;
+    if (items.some(({ id }) => before.has(id) && !videoJobs.has(id))) {
+      loadVideoViewer({ background: true });
+    }
+    updateVideoProgress(items.filter(item => !item.live_job));
+  });
   on("video-prev-page", "click", () => {
     state.videoViewer.page -= 1;
     loadVideoViewer();
@@ -1158,7 +1227,6 @@ function initVideoTab() {
     loadVideoViewer();
   });
   on("btn-video-generate", "click", generateVideo);
-  on("btn-video-cancel", "click", cancelJob);
   on("btn-video-to-timeline", "click", sendSelectedVideoToTimeline);
   window.addEventListener("waifu:queue-updated", () => {
     const btn = $("btn-video-generate");
@@ -1172,8 +1240,12 @@ function initVideoTab() {
     updateWanModelState();
     updateWanSizeInfo();
   });
-  on("video-wan-preset", "change", updateWanSizeInfo);
-  on("video-h3-aspect", "change", updateWanSizeInfo);
+  on("video-wan-preset", "change", updateWanAdvancedState);
+  on("video-h3-aspect", "change", updateWanAdvancedState);
+  on("video-h3-seconds", "change", updateWanSizeInfo);
+  on("video-wan-resolution", "change", updateWanSizeInfo);
+  on("video-wan-steps", "input", updateWanSizeInfo);
+  window.addEventListener("waifu:language-changed", updateWanSizeInfo);
   on("video-v2v-input", "change", (event) => {
     const file = event.target.files && event.target.files[0];
     const wrap = $("video-v2v-preview-wrap");

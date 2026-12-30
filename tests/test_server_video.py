@@ -6,7 +6,9 @@ import base64
 import json
 import re
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -164,6 +166,28 @@ class ServerVideoTestCase(unittest.TestCase):
 
 
 class MotionRouteTests(ServerVideoTestCase):
+    def test_la_cola_responde_mientras_el_llm_genera_movimiento(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_llm(*args, **kwargs):
+            started.set()
+            release.wait(5)
+            return "Slow zoom."
+
+        # El contexto comparte el mismo bucle de eventos entre las dos peticiones.
+        with self.make_client(llm=slow_llm) as client, ThreadPoolExecutor(max_workers=2) as pool:
+            motion = pool.submit(client.post, "/api/motion", json={"text": "zoom"})
+            try:
+                self.assertTrue(started.wait(2))
+                queue = pool.submit(client.get, "/api/jobs").result(timeout=2)
+                self.assertEqual(queue.status_code, 200)
+                self.assertIn("items", queue.json())
+                self.assertFalse(motion.done())
+            finally:
+                release.set()
+            self.assertEqual(motion.result(timeout=2).status_code, 200)
+
     def test_sin_llm_503(self):
         response = self.make_client().post("/api/motion", json={"text": "la chica camina"})
         self.assertEqual(response.status_code, 503)
@@ -368,6 +392,10 @@ class VideoGenerateValidationTests(ServerVideoTestCase):
         for value in (None, "", "   "):
             with self.subTest(value=value):
                 self.assert_400(self.payload(motion_positive=value))
+
+    def test_wan_optimize_solo_acepta_booleanos(self):
+        for value in ("false", 1, None):
+            self.assert_400(self.payload(wan_optimize=value))
 
     def test_aspect_invalido_400(self):
         self.assert_400(self.payload(aspect="cuadrado"))
@@ -950,6 +978,22 @@ class VideoGenerateEnqueueTests(ServerVideoTestCase):
         self.assertIn("wan22_aio_i2v_nsfw_432x768.api.json", job["template"])
         params = self.store.list()[0]["params"]
         self.assertEqual(params["wan_model"], "nsfw_aio")
+
+    def test_wan_optimize_se_conserva_en_la_cola_y_galeria(self):
+        queue = RecordingQueue()
+        client = self.make_client(queue=queue)
+        for options in ({}, {"wan_optimize": True}, {"wan_optimize": False}):
+            response = client.post("/api/video/generate", json={
+                "engine": "wan", "wan_model": "nsfw_aio", "image_b64": PNG_B64,
+                "motion_positive": "Slow zoom.", "preset": "calidad", "seconds": 15,
+                **options,
+            })
+            self.assertEqual(response.status_code, 200)
+            job = queue.jobs[-1]
+            self.assertEqual(job["frames"], 241)
+            self.assertIs(job["wan_optimize"], options.get("wan_optimize", False))
+            params = self.store.get(job["gen_id"])["params"]
+            self.assertIs(params["wan_optimize"], job["wan_optimize"])
 
     def test_wan_aio_rechaza_flf2v_e_invalido(self):
         flf = self.make_client().post(

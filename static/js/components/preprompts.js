@@ -3,6 +3,7 @@
 // Qué no hace: no compone el prompt final ni procesa tags del catálogo.
 // Dependencias: static/js/dom.js y static/js/api.js.
 
+import { translateText } from "../i18n-core.js";
 import { state } from "../state.js";
 import { $, on, setStatus, setSelectValue } from "../dom.js";
 import { api, postJson } from "../api.js";
@@ -72,7 +73,7 @@ async function saveCustomPreprompt(event) {
 }
 
 async function deleteCustomPreprompt(name) {
-  if (!window.confirm(`¿Borrar el preprompt propio «${name}»?`)) {
+  if (!window.confirm(translateText(`¿Borrar el preprompt propio «${name}»?`))) {
     return;
   }
   await api(`/api/preprompts/custom/${encodeURIComponent(name)}`, {

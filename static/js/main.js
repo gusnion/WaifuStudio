@@ -132,8 +132,8 @@ function switchTab(tab) {
     applyUpscaleKind();
     loadUpscaleGallery(state.upscaleGallery.page || 1).catch((error) => setUpscaleStatus(error.message, true));
   }
-  if (gallery && !state.galleryTab.items.length) {
-    loadGalleryTab(1).catch((error) => setStatus(error.message, true));
+  if (gallery) {
+    loadGalleryTab(state.galleryTab.page).catch((error) => setStatus(error.message, true));
   }
   if (addons) {
     loadAddons().catch((error) => setStatus(error.message, true));

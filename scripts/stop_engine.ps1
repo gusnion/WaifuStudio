@@ -1,8 +1,8 @@
-param([int]$Port = 8288)
+param([int]$Port = 8288, [switch]$ReportBusy)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 
-$listener = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+$listener = Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq $Port | Select-Object -First 1
 if (!$listener) { Write-Host 'El engine ya esta parado.'; exit 0 }
 
 $process = Get-CimInstance Win32_Process -Filter "ProcessId = $($listener.OwningProcess)"
@@ -15,7 +15,11 @@ if (!$owned -or $process.CommandLine -notmatch ' main\.py ') {
 }
 
 $queue = Invoke-RestMethod "http://127.0.0.1:$Port/queue" -TimeoutSec 5
+if ($queue.queue_running -isnot [array] -or $queue.queue_pending -isnot [array]) {
+    throw 'No se pudo comprobar la cola de ComfyUI.'
+}
 if ($queue.queue_running.Count -gt 0 -or $queue.queue_pending.Count -gt 0) {
+    if ($ReportBusy) { exit 3 }
     throw 'Hay jobs activos o pendientes. Termina o cancelalos en ComfyUI primero.'
 }
 

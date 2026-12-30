@@ -5,7 +5,7 @@
 import { $, on } from "../dom.js";
 import { loadEditorGallery, loadEditorStatus } from "../tabs/editor.js";
 import { loadUpscaleGallery, applyUpscaleKind } from "../tabs/upscaler.js";
-import { applyLanguage, getCurrentLang, isSupportedLang } from "../i18n.js";
+import { applyLanguage, getCurrentLang, isSupportedLang, translateText } from "../i18n.js";
 
 const STORAGE_LANG_KEY = "waifu_lang";
 export const THEME_KEY = "waifu.theme";
@@ -245,6 +245,53 @@ function initMoreMenu() {
   });
 }
 
+function initShutdown() {
+  const button = $("btn-shutdown");
+  const status = $("shutdown-status");
+  if (!button || !status || button.dataset.shutdownBound) return;
+  button.dataset.shutdownBound = "1";
+
+  function feedback(message, isError = false) {
+    status.dataset.i18nSource = message;
+    status.textContent = translateText(message);
+    status.classList.toggle("is-error", isError);
+    status.scrollIntoView({ block: "nearest" });
+  }
+
+  button.addEventListener("click", async () => {
+    if (button.disabled) return;
+    const question = "¿Cerrar WaifuStudio? Se detendrán el motor y el asistente locales. Guarda tus cambios antes de continuar. Los servicios en la nube seguirán activos.";
+    if (!window.confirm(translateText(question))) return;
+    button.disabled = true;
+    feedback("Solicitando el cierre…");
+    const failure = "No se pudo confirmar el cierre. Comprueba si WaifuStudio sigue activo.";
+    try {
+      const response = await fetch("/api/shutdown", {
+        method: "POST",
+        mode: "same-origin",
+        redirect: "error",
+        headers: { "X-Waifu-Action": "shutdown" },
+      });
+      if (response.status === 202 && (await response.json())?.ok === true) {
+        // Mantener el aviso visible aunque se cierre el menú.
+        document.body.appendChild(status);
+        feedback("Cierre aceptado. Ya puedes cerrar esta pestaña.");
+        return;
+      }
+      if (response.status === 409) {
+        feedback("WaifuStudio está ocupado. Termina o cancela los trabajos, incluidos los que están en pausa, y espera a que finalicen las descargas y otras operaciones.", true);
+      } else if (response.status === 403) {
+        feedback("Solo puedes cerrar WaifuStudio desde este equipo con acceso local.", true);
+      } else {
+        feedback(failure, true);
+      }
+    } catch {
+      feedback(failure, true);
+    }
+    button.disabled = false;
+  });
+}
+
 function initUpdateChecker() {
   const openBtn = $("btn-check-update");
   const modal = $("update-modal");
@@ -430,6 +477,7 @@ function initUpdateChecker() {
 
 export function initHeader() {
   initMoreMenu();
+  initShutdown();
   initUpdateChecker();
   const reloadBtn = $("btn-universal-reload");
   if (reloadBtn) {

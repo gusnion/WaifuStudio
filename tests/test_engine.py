@@ -6,6 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app.config import EngineConfig
 from app.engine import (
@@ -13,6 +14,7 @@ from app.engine import (
     EngineError,
     EngineRejected,
     EngineTimeout,
+    JobCancelledError,
     load_graph,
 )
 
@@ -125,6 +127,72 @@ class SubmitTests(EngineTestCase):
 
 
 class WaitTests(EngineTestCase):
+    def test_tiempo_video_excluye_cola_y_acumula_segmentos(self):
+        empty = (200, b"{}")
+        success = {"status": {"status_str": "success"}}
+        transport = FakeTransport([
+            empty, (200, json_bytes({"queue_running": [[0, "otro"]], "queue_pending": [[1, "a"]]})),
+            empty, (502, b""),
+            empty, empty,
+            empty, (200, json_bytes({"queue_running": [[1, "a"]]})),
+            empty,
+            (200, json_bytes({"a": success})),
+            empty, (200, json_bytes({"queue_pending": [[2, "b"]]})),
+            empty, (200, json_bytes({"queue_running": [[2, "b"]]})),
+            (200, json_bytes({"b": success})),
+        ])
+        engine = self.build_engine(transport, poll_s=2.5)
+        samples = []
+        with patch("app.engine.time") as clock:
+            clock.monotonic.return_value = 30.0
+
+            def advance(seconds):
+                samples.append(engine.video_elapsed_seconds)
+                clock.monotonic.return_value += seconds
+
+            clock.sleep.side_effect = advance
+            self.assertEqual(engine.wait("a", track_video=True), success)
+            self.assertEqual(engine.video_elapsed_seconds, 5.0)
+            clock.monotonic.return_value += 100  # Extracción del último fotograma.
+            self.assertEqual(engine.wait("b", track_video=True), success)
+        self.assertEqual(samples, [None, None, None, 0.0, 2.5, 5.0, 5.0])
+        self.assertEqual(engine.video_elapsed_seconds, 7.5)
+        checks = [c for c in transport.calls if c["path"] == "/queue"]
+        self.assertEqual(len(checks), 6)
+        self.assertTrue(all(c["timeout"] <= 3.0 for c in checks))
+
+    def test_tiempo_video_se_congela_solo_con_pausa_confirmada(self):
+        responses = [(200, json_bytes({"WaifuVideoControl": {}}))]
+        for state in ("running", "pausing", "paused", "paused", "running"):
+            responses.extend([(200, b"{}"), (200, json_bytes({"state": state}))])
+        responses.append((200, json_bytes({"p": {"status": {"status_str": "cancelled"}}})))
+        transport = FakeTransport(responses)
+        engine = self.build_engine(transport)
+        engine.enable_video_control()
+        samples = []
+        with patch("app.engine.time") as clock:
+            clock.monotonic.return_value = 0.0
+
+            def advance(seconds):
+                samples.append(engine.video_elapsed_seconds)
+                clock.monotonic.return_value += seconds
+
+            clock.sleep.side_effect = advance
+            with self.assertRaises(JobCancelledError):
+                engine.wait("p", track_video=True)
+        self.assertEqual(samples, [0.0, 1.0, 2.0, 2.0, 2.0])
+        self.assertEqual(engine.video_elapsed_seconds, 3.0)
+        self.assertFalse(any(c["path"] == "/queue" for c in transport.calls))
+
+    def test_sin_confirmacion_de_inicio_no_estima_tiempo(self):
+        transport = FakeTransport([
+            (200, b"{}"), (200, b'{"queue_running": 1}'),
+            (200, json_bytes({"p": {"status": {"status_str": "success"}}})),
+        ])
+        engine = self.build_engine(transport, poll_s=0.0)
+        engine.wait("p", track_video=True)
+        self.assertIsNone(engine.video_elapsed_seconds)
+
     def test_wait_sondea_hasta_success(self):
         entry = {"status": {"status_str": "success"}}
         transport = FakeTransport(

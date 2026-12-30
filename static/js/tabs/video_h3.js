@@ -5,6 +5,7 @@
 
 import {
   state,
+  VIDEO_FPS,
   H3_FPS,
   H3_FRAME_BASE,
   H3_FRAME_STEP,
@@ -24,6 +25,7 @@ import {
   readFileBase64,
 } from "../dom.js";
 import { api, postJson } from "../api.js";
+import { readWanGuidance } from "../components/wan_guidance.js";
 import { translateText } from "../i18n-core.js";
 import { applyVideoEngine } from "./video.js";
 
@@ -40,14 +42,15 @@ Use 1-3 natural English sentences, not Danbooru tags.
 Camera: static camera, slow push-in, slow pull-out, slow pan left/right, subtle handheld movement, slow orbit.
 Action: turns head, smiles softly, walks toward camera, hair moves in the wind, blinks.
 Keep one continuous shot; do not describe cuts.
-Durations: 5, 8, 10, 12, 15 s. Output: Fast 432x768/768x432, Quality 512x896/896x512.`;
+Choose 1, 2, 3, 5, 8, 10, 12 or 15 s. Portrait sizes are 432x768 for Fast, 512x896 for Standard and 576x1024 for Quality. Landscape swaps width and height.`;
 
 async function improveH3Prompt() {
   if (state.pendingH3Prompt) {
     return;
   }
   const area = $("video-prompt");
-  const text = area.value.trim();
+  const original = area.value;
+  const text = original.trim();
   if (!text) {
     setH3PromptStatus("Escribe el prompt Wan para mejorarlo", true);
     area.focus();
@@ -66,12 +69,21 @@ async function improveH3Prompt() {
     const ratingEl = $("rating");
     const focusEl = $("video-prompt-focus");
     const strengthEl = $("video-h3-prompt-strength");
+    const mode = $("video-mode")?.value;
+    const guidance = readWanGuidance();
     const data = await postJson("/api/motion", {
       text,
       rating: (ratingEl && ratingEl.value) || "nsfw",
       focus: (focusEl && focusEl.value) || "movimiento",
       strength: (strengthEl && strengthEl.value) || "balanceado",
+      ...guidance,
     });
+    if (area.value !== original || mode !== $("video-mode")?.value ||
+        JSON.stringify(guidance) !== JSON.stringify(readWanGuidance())) {
+      button.textContent = translateText("Cancelado");
+      setH3PromptStatus(translateText("Cancelado"));
+      return;
+    }
     area.value = data.motion_positive || "";
     button.textContent = "Listo ✓";
     setH3PromptStatus("Generado ✓");
@@ -186,10 +198,10 @@ function updateH3Notes() {
   const seconds = Number($("video-h3-seconds") ? $("video-h3-seconds").value : 8);
   const secondsInfo = $("video-h3-seconds-info");
   if (secondsInfo) {
-    const isWan = true;
+    const isWan = $("video-engine")?.value === "wan";
     const frames = isWan ? wanFramesForSeconds(seconds) : h3FramesForSeconds(seconds);
     secondsInfo.textContent = Number.isFinite(seconds)
-      ? `≈ ${seconds} s → ${frames} frames (${isWan ? 16 : H3_FPS} fps)`
+      ? `≈ ${seconds} s → ${frames} frames (${isWan ? VIDEO_FPS : H3_FPS} fps)`
       : "";
   }
 
@@ -280,12 +292,8 @@ function onH3ProfileChange() {
 }
 
 function wanFramesForSeconds(seconds) {
-  const needed = Math.ceil(seconds * 16);
+  const needed = Math.ceil(seconds * VIDEO_FPS);
   return needed + ((4 - ((needed - 1) % 4)) % 4);
-}
-
-function wanSecondsAllowed(seconds) {
-  return $("video-engine")?.value === "wan" ? Number(seconds) <= 15 : true;
 }
 
 function fillH3Seconds() {
@@ -295,8 +303,9 @@ function fillH3Seconds() {
   }
   const current = secondsSelect.value;
   secondsSelect.replaceChildren();
-  // Wan es el único motor visible y admite como máximo 15 s.
-  for (const seconds of [5, 8, 10, 12, 15]) {
+  const durations = [5, 8, 10, 12, 15];
+  if ($("video-engine")?.value === "wan") durations.unshift(1, 2, 3);
+  for (const seconds of durations) {
     secondsSelect.appendChild(option(String(seconds), `${seconds} s`));
   }
   if (current && [...secondsSelect.options].some((opt) => opt.value === current)) {
@@ -307,26 +316,7 @@ function fillH3Seconds() {
 }
 
 function updateH3SecondsAvailability() {
-  const secondsSelect = $("video-h3-seconds");
-  if (!secondsSelect) {
-    return;
-  }
-  const mode = $("video-mode") ? $("video-mode").value : "i2v";
-  const isRestricted = mode === "ref2va" || mode === "v2v";
-  const allSeconds = [5, 8, 10, 12, 15];
-  const currentVal = Number(secondsSelect.value);
-  const targetSeconds = allSeconds;
-
-  secondsSelect.replaceChildren();
-  for (const seconds of targetSeconds) {
-    secondsSelect.appendChild(option(String(seconds), `${seconds} s`));
-  }
-
-  if ([...secondsSelect.options].some((opt) => opt.value === String(currentVal))) {
-    secondsSelect.value = String(currentVal);
-  } else {
-    setSelectValue(secondsSelect, String(defaultH3Seconds()));
-  }
+  fillH3Seconds();
   updateH3Notes();
 }
 
@@ -473,6 +463,7 @@ export {
   improveH3Prompt,
   selectedH3Profile,
   h3FramesForSeconds,
+  wanFramesForSeconds,
   defaultH3Seconds,
   fillH3Sizes,
   fillH3Seconds,

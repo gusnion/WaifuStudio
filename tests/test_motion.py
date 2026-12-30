@@ -9,6 +9,7 @@ la suite no depende de ninguna ruta legacy en disco.
 from __future__ import annotations
 
 import unittest
+from types import SimpleNamespace
 
 from app.engine import EngineError
 from app.enhancer import load_local_llm as enhancer_load_local_llm
@@ -16,7 +17,9 @@ from app.motion import (
     MOTION_NEGATIVE,
     SYS_PROMPT_MOTION,
     clean_motion,
+    guide_wan_prompt,
     load_local_llm,
+    wan_guidance,
     write_motion,
 )
 
@@ -140,6 +143,70 @@ class CleanMotionTests(unittest.TestCase):
             with self.subTest(value=value):
                 with self.assertRaises(EngineError):
                     clean_motion(value)
+
+
+class WanGuidanceTests(unittest.TestCase):
+    def test_defaults_and_render_only_options_leave_prompts_untouched(self):
+        payload = {"outfit_change": False, "motion_strength": 100, "wan_cfg": 3, "motion_mask": "x"}
+        self.assertEqual(wan_guidance(payload), {})
+        self.assertEqual(guide_wan_prompt("  Hello ", "test", payload), ("  Hello ", "test"))
+        self.assertEqual(wan_guidance({"text": "x", "fixed_camera": True, "motion_strength": 0}),
+                         {"fixed_camera": True, "motion_strength": 0})
+
+    def test_strict_json_types_and_range(self):
+        for key in ("outfit_change", "preserve_pose", "preserve_identity", "fixed_camera"):
+            for value in ("false", 1, None):
+                with self.subTest(key=key, value=value), self.assertRaisesRegex(EngineError, key):
+                    wan_guidance({key: value})
+        for value in (False, 101, -1, "20", 20.0, None):
+            with self.subTest(value=value), self.assertRaisesRegex(EngineError, "motion_strength"):
+                wan_guidance({"motion_strength": value})
+
+    def test_guidance_is_idempotent_and_keeps_custom_negative(self):
+        guidance = {"outfit_change": True, "preserve_pose": True, "preserve_identity": True,
+                    "fixed_camera": True, "motion_strength": 10}
+        positive, negative = guide_wan_prompt("A red coat", "glitches, zoom", guidance)
+        for cue in ("red coat", "one continuous shot", "pose", "identity", "camera", "minimal"):
+            self.assertIn(cue, positive)
+        for tag in ("glitches", "pose changes", "identity drift", "camera movement", "sudden movement"):
+            self.assertIn(tag, negative)
+        self.assertEqual(negative.count("zoom"), 1)
+        self.assertEqual(guide_wan_prompt(positive, negative, guidance), (positive, negative))
+
+    def test_assistant_retains_outfit_even_if_model_substitutes_an_action(self):
+        from app.routes.prompt import api_motion
+
+        llm = FakeLLM("She walks in a blue coat.")
+        request = SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(llm=llm)))
+        payload = {"text": "red silk dress", "focus": "camara", "strength": "creativo",
+                   "outfit_change": True, "fixed_camera": True}
+        result = api_motion(request, payload)
+        system, user = llm.calls[0]
+        self.assertIn("red silk dress", user)
+        self.assertNotIn("conserva identidad, ropa", system)
+        self.assertNotIn("Enfoque camara", system)
+        self.assertNotIn("Fuerza creativa", system)
+        positive = result["motion_positive"]
+        self.assertTrue(positive.startswith("red silk dress"))
+        self.assertNotIn("walks", positive)
+        self.assertIn("body stays still", positive)
+        self.assertIn("camera stays fixed", positive)
+        self.assertNotIn("no motion", result["motion_negative"])
+        self.assertIn("bouncing", result["motion_negative"])
+        self.assertIn("deformed hands", result["motion_negative"])
+        with self.assertRaisesRegex(EngineError, "fixed_camera"):
+            api_motion(request, {**payload, "fixed_camera": "false"})
+        self.assertEqual(len(llm.calls), 1)
+
+    def test_pose_disables_body_action_but_keeps_requested_motion(self):
+        llm = FakeLLM("Her hair moves gently.")
+        result = write_motion("pelo al viento", llm=llm, focus="movimiento",
+                              guidance={"preserve_pose": True, "motion_strength": 40})
+        system, _ = llm.calls[0]
+        self.assertNotIn("accion corporal", system)
+        self.assertTrue(result["motion_positive"].startswith("Her hair moves gently."))
+        self.assertIn("subtle", result["motion_positive"])
+        self.assertNotIn("camera movement", result["motion_negative"])
 
 
 class WriteMotionTests(unittest.TestCase):

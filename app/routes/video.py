@@ -8,12 +8,14 @@ Dependencias: app.video, app.h3_presets, app.motion, app.routes.image y el regis
 from __future__ import annotations
 
 import json
+from io import BytesIO
 from pathlib import Path
 import sys
 import uuid
 from typing import Any
 
 from fastapi import APIRouter, Body, Request
+from PIL import Image, ImageOps
 
 from app import video as video_module
 from app.config import APP_ROOT
@@ -30,7 +32,7 @@ from app.h3_presets import (
     validate_h3_profile_variant,
     validate_h3_size,
 )
-from app.motion import MOTION_NEGATIVE
+from app.motion import MOTION_NEGATIVE, guide_wan_prompt, wan_guidance
 from app.routes.image import _decode_image_b64, _write_input_png
 from app.routes.jobs import _JOBS
 from app.video import (
@@ -52,6 +54,24 @@ from app import h3_presets as _h3_presets
 
 VIDEO_ENGINES_PATH = APP_ROOT / "registry" / "video_engines.json"
 _VIDEO_ENGINES_CACHE: dict[str, Any] | None = None
+
+
+def _motion_mask(value: str, first: bytes, size: tuple[int, int]) -> bytes:
+    """Solo la parte blanca visible después del recorte puede moverse."""
+    raw = _decode_image_b64(value, "motion_mask_b64")
+    try:
+        with Image.open(BytesIO(first)) as source, Image.open(BytesIO(raw), formats=["PNG"]) as mask:
+            if mask.size != ImageOps.exif_transpose(source).size:
+                raise EngineError("La máscara debe tener el tamaño de la imagen inicial.")
+            # El pintor exporta un PNG blanco sobre negro, sin transparencia.
+            channel = mask.convert("RGB").getchannel("R")
+            if not ImageOps.fit(channel, size).getbbox():
+                raise EngineError("Pinta una zona dentro del encuadre del vídeo.")
+            buf = BytesIO()
+            channel.save(buf, format="PNG")
+            return buf.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise EngineError("Máscara o imagen inicial no válida.") from exc
 
 
 def get_video_engines() -> dict[str, Any]:
@@ -176,9 +196,20 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
     h3_profile = None
     h3_variant = None
     sage = False
+    controls = {}
+    mask_raw = None
+    if engine_kind != "wan" and ("wan_cfg" in payload or "motion_mask_b64" in payload):
+        raise EngineError("Los controles Wan requieren el motor Wan.")
     if engine_kind == "wan":
+        controls = wan_guidance(payload)
+        if mode != "i2v" and (controls or "motion_mask_b64" in payload):
+            raise EngineError("Los controles de movimiento requieren Wan I2V.")
+        wan_optimize = payload.get("wan_optimize", False)
+        if not isinstance(wan_optimize, bool):
+            raise EngineError("wan_optimize invalido; usar booleano")
         profile = resolve_wan_profile(
             preset=payload.get("preset"),
+            wan_cfg=payload.get("wan_cfg"),
             aspect=aspect,
             sampler_name=payload.get("sampler_name"),
             scheduler=payload.get("scheduler"),
@@ -187,6 +218,8 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
             width=payload.get("width"),
             height=payload.get("height"),
         )
+        if payload.get("wan_cfg") is not None:
+            controls["wan_cfg"] = profile["cfg"]
         seconds = payload.get("seconds")
         if seconds is None:
             seconds = 5
@@ -294,6 +327,8 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
             else:
                 last_raw = _decode_image_b64(None, "last_image")
     if engine_kind == "wan":
+        if "motion_mask_b64" in payload:
+            mask_raw = _motion_mask(payload["motion_mask_b64"], first_raw, (width, height))
         motion_positive = payload.get("motion_positive")
         if not isinstance(motion_positive, str) or not motion_positive.strip():
             raise EngineError("motion_positive requerido para wan")
@@ -342,6 +377,8 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
             input_dir, ref_vid_bytes, filename=f"ref_vid_{ref_vid_id}.mp4", engine=eng
         )
     image_name = _write_input_png(input_dir, first_raw, engine=eng) if first_raw is not None else None
+    if mask_raw is not None:
+        controls["motion_mask"] = _write_input_png(input_dir, mask_raw, engine=eng)
     last_image_name = (
         _write_input_png(input_dir, last_raw, engine=eng) if last_raw is not None else None
     )
@@ -393,6 +430,10 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
         stored_params["width"] = width
         stored_params["height"] = height
         stored_params["wan_model"] = wan_model
+        stored_params["wan_optimize"] = wan_optimize
+        stored_params.update(controls)
+        if payload.get("motion_negative"):
+            stored_params["motion_negative"] = payload["motion_negative"].strip()
     if h3_profile is not None:
         stored_params["profile"] = h3_profile["id"]
         stored_params["variant"] = h3_variant["id"]
@@ -417,6 +458,11 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
         stored_params,
         kind="video",
     )
+    # La galería conserva el texto editable. Añadir las indicaciones una sola vez.
+    if engine_kind == "wan":
+        motion_positive, motion_negative = guide_wan_prompt(
+            motion_positive, motion_negative, controls
+        )
     job = {
         "kind": "video",
         "gen_id": gen_id,
@@ -443,6 +489,8 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
         job["width"] = width
         job["height"] = height
         job["wan_model"] = wan_model
+        job["wan_optimize"] = wan_optimize
+        job.update(controls)
     if h3_profile is not None:
         job["profile"] = h3_profile["id"]
         job["variant"] = h3_variant["id"]

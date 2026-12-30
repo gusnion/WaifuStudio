@@ -3,9 +3,9 @@
 // Que no hace: no manipula el DOM ni conoce la app.
 
 import { TEXT } from "./i18n-data.js";
+import { EN } from "./i18n-en.js";
 
-const HAS_ENGLISH = Object.keys(TEXT.en || {}).length > 0;
-export const DEFAULT_LANG = "es";
+export const DEFAULT_LANG = /^en(?:-|$)/i.test(globalThis.window?.navigator?.language || "") ? "en" : "es";
 export const LOCALES = ["en", "es", "ja", "zh", "ru"];
 export const LOCALE_LABELS = {
   en: "English",
@@ -17,6 +17,50 @@ export const LOCALE_LABELS = {
 
 const PATTERNS = {
   en: [
+    [/^Tiempo de espera agotado \((\d+) ms\)$/, "Request timed out ($1 ms)"],
+    [/^Todos \((\d+)\)$/, "All ($1)"],
+    [/^Imagen \((\d+)\)$/, "Image ($1)"],
+    [/^Editores \((\d+)\)$/, "Editors ($1)"],
+    [/^Vídeo \((\d+)\)$/, "Video ($1)"],
+    [/^Dependencias \((\d+)\)$/, "Dependencies ($1)"],
+    [/^Otros \((\d+)\)$/, "Other ($1)"],
+    [/^(\d+) instalados?$/, "$1 installed"],
+    [/^¿Eliminar la generación #(\d+) y sus archivos del disco\?$/, "Delete generation #$1 and its files from disk?"],
+    [/^¿Eliminar todas las generaciones fallidas de la base de datos\?$/, "Remove all failed generations from the database?"],
+    [/^¿Eliminar tag personalizada "(.+)"\?$/, "Delete the custom tag “$1”?"],
+    [/^¿Borrar los archivos locales de (.+)\?$/, "Delete the local files for $1?"],
+    [/^¿Borrar el preprompt propio «(.+)»\?$/, "Delete the custom preprompt “$1”?"],
+    [/^¿Quitar «(.+)» del registro\? El archivo \.safetensors NO se borra\.$/, "Remove “$1” from the registry? The .safetensors file will be kept."],
+    [/^¿Borrar «(.+)» del registro y ELIMINAR su archivo \.safetensors\? Esta acción no se puede deshacer\.$/, "Remove “$1” from the registry and DELETE its .safetensors file? This cannot be undone."],
+    [/^Conectado · (.+) · Mi PC$/, "Connected · $1 · My PC"],
+    [/^Conectado · (.+) · Otra Nube$/, "Connected · $1 · Other cloud"],
+    [/^Conectado · (.+) · Auto-apagado (\d+) min$/, "Connected · $1 · Auto shutdown after $2 min"],
+    [/^Conectado · (.+) · RunPod$/, "Connected · $1 · RunPod"],
+    [/^GCP · (.+) en espera \(se enciende al generar\)$/, "GCP · $1 on standby (starts on generation)"],
+    [/^RunPod · (.+) en espera$/, "RunPod · $1 on standby"],
+    [/^Modelos de imagen: faltan: (.+)$/, "Missing image models: $1"],
+    [/^Motor ComfyUI: Motor ComfyUI desconectado .+$/, "ComfyUI is offline. Start it from GPU settings or check your connection."],
+    [/^(\d+) rasgos · (\d+) extras · (\d+) referencias$/, "$1 traits · $2 extras · $3 references"],
+    [/^Entrenar LoRA de (.+)$/, "Train a LoRA for $1"],
+    [/^Confirmar quitar \((\d+)\)$/, "Confirm removal ($1)"],
+    [/^(\d+) de (\d+) poses mostradas \((\d+) en la librería\)$/, "Showing $1 of $2 poses ($3 in library)"],
+    [/^Elegir LoRAs \((\d+)\)$/, "Choose LoRAs ($1)"],
+    [/^Catálogo completo \((\d+)\)$/, "Full catalog ($1)"],
+    [/^Trabajando desde #(\d+)$/, "Working from #$1"],
+    [/^Vídeo #(\d+) enviado a Timeline$/, "Video #$1 sent to the timeline"],
+    [/^Generando (\d+) vistas con seed (\d+)…$/, "Generating $1 views with seed $2…"],
+    [/^Preset aplicado: (.+)$/, "Preset applied: $1"],
+    [/^Preset de vídeo aplicado: (.+)$/, "Video preset applied: $1"],
+    [/^1 modelo instalado$/, "1 installed model"],
+    [/^(\d+) modelos instalados$/, "$1 installed models"],
+    [/^Faltan: (.+)$/, "Missing: $1"],
+    [/^Requiere ~(\d+) GB VRAM \(usar Nube\)$/, "Requires ~$1 GB VRAM (use cloud GPU)"],
+    [/^Descargando (.+)$/, "Downloading $1"],
+    [/^Listo \((\d+)\/(\d+)\)$/, "Ready ($1/$2)"],
+    [/^Ver en (.+) ↗$/, "View on $1 ↗"],
+    [/^Buscando en (.+)\.\.\.$/, "Searching $1..."],
+    [/^Estás al día: v(.+) \(última en GitHub: (.+) · modo (.+)\)\.$/, "Up to date: v$1 (latest on GitHub: $2 · $3)."],
+    [/^Nueva versión disponible: (.+) \(actual: v(.+) · modo (.+)\)\.$/, "Update available: $1 (current: v$2 · $3)."],
     [/^L([0-3]) \(Sutil\)$/, "L$1 (Subtle)"],
     [/^L([0-3]) \(Moderada\)$/, "L$1 (Moderate)"],
     [/^L([0-3]) \(Expansiva\)$/, "L$1 (Expansive)"],
@@ -248,7 +292,7 @@ function normalizeLang(value) {
 function lookup(text, lang) {
   const key = String(text || "").replace(/\s+/g, " ").trim();
   if (!key) return null;
-  const dictionaries = [TEXT[lang], TEXT.en, TEXT.es].filter(Boolean);
+  const dictionaries = [TEXT[lang], TEXT.en, EN, TEXT.es].filter(Boolean);
   for (const dictionary of dictionaries) {
     if (Object.prototype.hasOwnProperty.call(dictionary, key)) {
       const value = dictionary[key];

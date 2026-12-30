@@ -4,12 +4,14 @@
 // Dependencias: static/js/state.js y static/js/dom.js.
 
 import { state } from "./state.js";
+import { translateText } from "./i18n-core.js";
 import { $, setStatus, setVideoStatus, setEditorStatus, setUpscaleStatus, setProgress } from "./dom.js";
 
 async function api(path, options = {}) {
   const { timeoutMs, ...fetchOptions } = options;
   let timer = null;
   let controller = null;
+  let timedOut = false;
 
   if (typeof timeoutMs === "number" && timeoutMs > 0) {
     controller = new AbortController();
@@ -22,6 +24,7 @@ async function api(path, options = {}) {
     }
     fetchOptions.signal = controller.signal;
     timer = setTimeout(() => {
+      timedOut = true;
       controller.abort();
     }, timeoutMs);
   }
@@ -32,6 +35,7 @@ async function api(path, options = {}) {
     try {
       data = await response.json();
     } catch (_error) {
+      if (controller?.signal.aborted) throw _error;
       data = null;
     }
     if (!response.ok) {
@@ -44,12 +48,12 @@ async function api(path, options = {}) {
     return data;
   } catch (err) {
     if ((controller && controller.signal.aborted) || err.name === "AbortError") {
-      const isTimeout = controller && controller.signal.aborted;
       const error = new Error(
-        isTimeout
-          ? `Tiempo de espera agotado (${timeoutMs} ms)`
+        timedOut
+          ? translateText(`Tiempo de espera agotado (${timeoutMs} ms)`)
           : (err.message || "Petición abortada")
       );
+      error.name = timedOut ? "TimeoutError" : "AbortError";
       error.status = 0;
       throw error;
     }
@@ -121,10 +125,26 @@ async function pollJob(
   }
   let lastStatus = null;
   let invalidResponses = 0;
+  let timeouts = 0;
   try {
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, 1000));
-      const payload = await api(`/api/jobs/${encodeURIComponent(jobId)}`, { timeoutMs: 15000 });
+      let payload;
+      try {
+        payload = await api(`/api/jobs/${encodeURIComponent(jobId)}`, { timeoutMs: 15000 });
+        timeouts = 0;
+      } catch (err) {
+        if (err.name !== "TimeoutError") throw err;
+        // Un fallo de lectura no confirma el estado final del trabajo.
+        // Tras tres intentos, dejar avanzar la cola local sin simular un error del motor.
+        if (++timeouts >= 3) {
+          statusFn(translateText("No se pudo comprobar el estado. Revisa la galería."));
+          return;
+        }
+        statusFn(translateText("La consulta de estado tardó demasiado. Reintentando…"));
+        lastStatus = null;
+        continue;
+      }
       if (!payload || typeof payload !== "object" || typeof payload.status !== "string") {
         invalidResponses += 1;
         if (invalidResponses < 3) {
@@ -144,6 +164,14 @@ async function pollJob(
             detail: { count: state.activeJobsCount, status: job.status },
           })
         );
+      }
+      if (job.status === "paused" || job.status === "pausing") {
+        statusFn(job.status === "paused" ? "En pausa" : "Pausando...");
+        // Una pausa antes del inicio deja el worker libre para el siguiente trabajo.
+        if (job.status === "paused" && job.is_active === false && state.jobQueue.length) {
+          return "deferred";
+        }
+        continue;
       }
       if (job.status === "queued" || job.status === "running") {
         if (progressFn) {
@@ -214,7 +242,7 @@ async function enqueueJobs(jobIds, options = {}) {
           );
 
           try {
-            await pollJob(
+            const outcome = await pollJob(
               item.jobId,
               item.statusFn,
               item.onDone,
@@ -222,6 +250,10 @@ async function enqueueJobs(jobIds, options = {}) {
               item.manageCancel,
               item.cancelButtonId
             );
+            if (outcome === "deferred") {
+              state.jobQueue.push(item);
+              continue;
+            }
           } catch (jobError) {
             console.error(`[enqueueJobs] Error durante el polling del trabajo ${item.jobId}:`, jobError);
             if (item.statusFn) {

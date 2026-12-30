@@ -19,6 +19,7 @@ import math
 import os
 import shutil
 import subprocess
+import threading
 from pathlib import Path
 from typing import Any, Callable
 
@@ -415,13 +416,14 @@ def resolve_wan_profile(
     scheduler: object = None,
     steps: object = None,
     shift: object = None,
+    wan_cfg: object = None,
     width: object = None,
     height: object = None,
 ) -> dict[str, Any]:
     """Perfil efectivo de Wan: overrides explicitos > preset > certificado.
 
     Devuelve ``{"preset", "sampler_name", "scheduler", "steps", "shift",
-    "width", "height"}``. ``preset`` ausente/``""``/``"manual"`` = sin preset
+    "cfg", "lora_strength", "width", "height"}``. Sin preset o con ``"manual"``
     (tamano de ``ASPECTS`` y perfil certificado euler/simple/20/8.0); con preset
     el tamano sale de su par vertical/horizontal segun ``aspect``. ``width`` y
     ``height`` solo se aceptan juntos, múltiplos de 16 y >=16. EngineError si el
@@ -462,6 +464,11 @@ def resolve_wan_profile(
         profile["steps"] = _require_steps(steps, "video")
     if shift is not None:
         profile["shift"] = _require_shift(shift, "video")
+    if wan_cfg is not None:
+        if (isinstance(wan_cfg, bool) or not isinstance(wan_cfg, (int, float))
+                or not 1.0 <= wan_cfg <= 10.0):
+            raise EngineError(f"wan: wan_cfg invalido (1..10): {wan_cfg!r}")
+        profile["cfg"] = float(wan_cfg)
     if width is not None or height is not None:
         if width is None or height is None:
             raise EngineError("wan: width y height deben enviarse juntos")
@@ -490,6 +497,8 @@ def prepare_wan_graph(
     shift: float | None = None,
     cfg: float | None = None,
     lora_strength: float | None = None,
+    motion_strength: int = 100,
+    motion_mask: str | None = None,
 ) -> dict:
     """Copia el grafo Wan I2V y fija textos, imagen, tamaño y seed.
 
@@ -544,6 +553,42 @@ def prepare_wan_graph(
     to_video["height"] = height
     if frames is not None:
         _patch_length(to_video, to_video_id, frames)
+    if (isinstance(motion_strength, bool) or not isinstance(motion_strength, int)
+            or not 0 <= motion_strength <= 100):
+        raise EngineError(f"wan: motion_strength invalido (0..100): {motion_strength!r}")
+    if motion_strength < 100 or motion_mask is not None:
+        _require_field(to_video, "start_image", to_video_id)
+    if motion_strength < 100:
+        # Anclar el relleno sin modificar el primer fotograma.
+        to_video["ref_pad_image"] = to_video["start_image"]
+        if motion_strength > 0:
+            prepared["wan_neutral"] = {
+                "class_type": "EmptyImage",
+                "inputs": {"width": width, "height": height, "batch_size": 1, "color": 0x808080},
+            }
+            prepared["wan_reference"] = {
+                "class_type": "ImageBlend",
+                "inputs": {
+                    "image1": ["wan_neutral", 0], "image2": to_video["start_image"],
+                    "blend_factor": (100 - motion_strength) / 100, "blend_mode": "normal",
+                },
+            }
+            to_video["ref_pad_image"] = ["wan_reference", 0]
+    if motion_mask is not None:
+        output_id, output = _find_node(prepared, "CreateVideo")
+        _require_field(output, "images", output_id)
+        prepared["wan_mask"] = {
+            "class_type": "LoadImage",
+            "inputs": {"image": _require_text(motion_mask, "wan: motion_mask")},
+        }
+        prepared["wan_motion_mask"] = {
+            "class_type": "WaifuWanMotionMask",
+            "inputs": {
+                "frames": output["images"], "source": to_video["start_image"],
+                "mask": ["wan_mask", 0],
+            },
+        }
+        output["images"] = ["wan_motion_mask", 0]
     _set_sampler_seed(prepared, seed)
     _patch_samplers(
         prepared, sampler_name=sampler_name, scheduler=scheduler, steps=steps
@@ -1121,6 +1166,7 @@ def build_video_graph(job: dict) -> dict:
             scheduler=job.get("scheduler"),
             steps=job.get("steps"),
             shift=job.get("shift"),
+            wan_cfg=job.get("wan_cfg"),
             width=job.get("width"),
             height=job.get("height"),
         )
@@ -1155,6 +1201,8 @@ def build_video_graph(job: dict) -> dict:
             "lora_strength": None if is_aio else profile.get("lora_strength"),
         }
         if mode == WAN_FLF_MODE:
+            if job.get("motion_strength", 100) != 100 or job.get("motion_mask") is not None:
+                raise EngineError("wan: motion_strength y motion_mask solo disponibles en i2v")
             return prepare_wan_flf_graph(
                 graph,
                 first_image_name=job.get("image_name"),
@@ -1166,6 +1214,8 @@ def build_video_graph(job: dict) -> dict:
         return prepare_wan_graph(
             graph,
             image_name=job.get("image_name"),
+            motion_strength=job.get("motion_strength", 100),
+            motion_mask=job.get("motion_mask"),
             motion_positive=job.get("motion_positive"),
             motion_negative=job.get("motion_negative") or MOTION_NEGATIVE,
             **common,
@@ -1277,6 +1327,106 @@ def concat_videos(
         concat_txt.unlink(missing_ok=True)
 
 
+def _optimize_wan_graph(graph: dict, engine: ComfyEngine) -> None:
+    """Limita el contexto temporal sin recortar la secuencia ni cambiar el preset."""
+    window = 81
+    is_i2v = any(n["class_type"] == "WanImageToVideo" for n in graph.values())
+    _, video = _find_node(graph, "WanImageToVideo" if is_i2v else "WanFirstLastFrameToVideo")
+    long_clip = video["length"] > window
+    if long_clip and "WanContextWindowsManual" not in engine.object_info("WanContextWindowsManual"):
+        raise EngineError(
+            "WanContextWindowsManual no disponible. Actualiza ComfyUI o desactiva la optimización."
+        )
+
+    # Solo usar INT8 cuando el propio engine lo ofrece. No cambia los demás modelos.
+    try:
+        backend = engine.object_info("ModelAttentionBackend")["ModelAttentionBackend"]
+        options = backend["input"]["required"]["attention"][1]["options"]
+        use_int8 = "comfy kitchen attention" in options
+    except (EngineError, KeyError, IndexError, TypeError):
+        use_int8 = False
+
+    # La plantilla local AIO carga UMT5 (~10 GiB) solo para el par de textos.
+    # Conservar el flujo original si hay un encoder personalizado o un motor antiguo.
+    loader = graph.get("3", {})
+    clip = loader.get("inputs", {})
+    prompt_nodes = [graph.get(key, {}) for key in ("5", "6")]
+    if (
+        is_i2v and not engine.is_remote
+        and loader.get("class_type") == "CLIPLoader"
+        and clip.get("type") == "wan" and set(clip) == {"clip_name", "type"}
+        and video.get("positive") == ["5", 0] and video.get("negative") == ["6", 0]
+        and all(
+            node.get("class_type") == "CLIPTextEncode"
+            and node["inputs"].get("clip") == ["3", 0]
+            and isinstance(node["inputs"].get("text"), str)
+            and "embedding:" not in node["inputs"]["text"].lower()
+            for node in prompt_nodes
+        )
+    ):
+        try:
+            available = "WaifuWanConditioning" in engine.object_info("WaifuWanConditioning")
+        except EngineError:
+            available = False
+        if available:
+            graph["3"] = {
+                "class_type": "WaifuWanConditioning",
+                "inputs": {
+                    "clip_name": clip["clip_name"],
+                    "positive": graph.pop("5")["inputs"]["text"],
+                    "negative": graph.pop("6")["inputs"]["text"],
+                },
+            }
+            video.update(positive=["3", 0], negative=["3", 1])
+
+    for node_id, node in list(graph.items()):
+        if long_clip and node["class_type"] == "VAEDecode":
+            node["class_type"] = "VAEDecodeTiled"
+            node["inputs"].update(tile_size=512, overlap=64, temporal_size=64, temporal_overlap=8)
+        if node["class_type"] not in SAMPLER_CLASSES:
+            continue
+        inputs = node["inputs"]
+        if use_int8:
+            attention_id = f"wan_attention_{node_id}"
+            graph[attention_id] = {
+                "class_type": "ModelAttentionBackend",
+                "inputs": {"model": inputs["model"], "attention": "comfy kitchen attention"},
+            }
+            inputs["model"] = [attention_id, 0]
+        if long_clip:
+            window_id = f"wan_window_{node_id}"
+            graph[window_id] = {
+                "class_type": "WanContextWindowsManual",
+                "inputs": {
+                    "model": inputs["model"],
+                    "context_length": window,
+                    "context_overlap": 30,
+                    "context_schedule": "standard_static",
+                    "context_stride": 1,
+                    "closed_loop": False,
+                    "fuse_method": "pyramid",
+                    "freenoise": True,
+                    "retain_first_frame": is_i2v,
+                    "split_conds_to_windows": False,
+                },
+            }
+            inputs["model"] = [window_id, 0]
+
+
+def _attach_wan_control(graph: dict, token: str) -> None:
+    """Intercala el control solo en las ramas de modelo que usan los samplers."""
+    for node_id, node in list(graph.items()):
+        if node.get("class_type") not in SAMPLER_CLASSES:
+            continue
+        inputs = node["inputs"]
+        control_id = f"waifu_control_{node_id}"
+        graph[control_id] = {
+            "class_type": "WaifuVideoControl",
+            "inputs": {"model": inputs["model"], "token": token},
+        }
+        inputs["model"] = [control_id, 0]
+
+
 def run_video_generation(
     job: dict,
     *,
@@ -1285,6 +1435,7 @@ def run_video_generation(
     engine_factory: Callable[[], Any],
     ws_factory: Any = None,
     record: dict | None = None,
+    enable_control: bool = False,
 ) -> None:
     """Ejecuta un job de video: grafo -> engine -> galería -> store.
 
@@ -1298,6 +1449,7 @@ def run_video_generation(
     segmentos secuenciales propagando el último fotograma y ensamblando el MP4 final.
     """
     gen_id = job["gen_id"]
+    lock = record.setdefault("lock", threading.RLock()) if record is not None else threading.RLock()
     if record is not None and record.get("status") == "cancelled":
         job["outputs"] = []
         job["error"] = None
@@ -1317,10 +1469,29 @@ def run_video_generation(
             "",
             ws_factory=ws_factory,
         )
-        if record is not None:
-            record["tracker"] = tracker
-            record["status"] = "running"
+        with lock:
+            if record is not None:
+                if record.get("status") == "cancelled":
+                    raise JobCancelledError("Generación cancelada")
+                record["tracker"] = tracker
+                record["status"] = "running"
         tracker.start()
+
+        def submit_and_wait(graph: dict) -> dict:
+            if record is not None and record.get("status") == "cancelled":
+                raise JobCancelledError("Generación cancelada")
+            prompt_id = engine.submit(graph)
+            with lock:
+                if record is not None:
+                    record["prompt_id"] = prompt_id
+                    if record.get("status") == "cancelled":
+                        engine.cancel_prompt(prompt_id)
+                        raise JobCancelledError("Generación cancelada")
+                tracker.prompt_id = prompt_id
+            history = engine.wait(prompt_id, track_video=True) if enable_control else engine.wait(prompt_id)
+            if record is not None and record.get("status") == "cancelled":
+                raise JobCancelledError("Generación cancelada")
+            return history
 
         gallery_dir = config.data_dir / "gallery" / str(gen_id)
         gallery_dir.mkdir(parents=True, exist_ok=True)
@@ -1355,11 +1526,7 @@ def run_video_generation(
                 else:
                     seg_job["last_image_name"] = None
                 graph = build_video_graph(seg_job)
-                prompt_id = engine.submit(graph)
-                if record is not None:
-                    record["prompt_id"] = prompt_id
-                tracker.prompt_id = prompt_id
-                history = engine.wait(prompt_id)
+                history = submit_and_wait(graph)
                 paths = engine.outputs(history, expected_ext=VIDEO_EXT)
                 if not paths:
                     raise EngineError(
@@ -1395,42 +1562,39 @@ def run_video_generation(
             names = [final_mp4_name]
         else:
             graph = build_video_graph(job)
-            prompt_id = engine.submit(graph)
-            if record is not None:
-                record["prompt_id"] = prompt_id
-            tracker.prompt_id = prompt_id
-            history = engine.wait(prompt_id)
+            if job.get("engine") == "wan" and job.get("motion_strength", 100) < 100:
+                info = engine.object_info("WanImageToVideo").get("WanImageToVideo", {})
+                if "ref_pad_image" not in info.get("input", {}).get("optional", {}):
+                    raise EngineError("WanImageToVideo sin ref_pad_image. Actualiza ComfyUI.")
+            if "wan_motion_mask" in graph and "WaifuWanMotionMask" not in engine.object_info("WaifuWanMotionMask"):
+                raise EngineError("WaifuWanMotionMask no disponible. Actualiza waifu_video_control.")
+            if job.get("engine") == "wan" and job.get("wan_optimize"):
+                _optimize_wan_graph(graph, engine)
+            if enable_control and job.get("engine") == "wan":
+                token = engine.enable_video_control()
+                if token:
+                    _attach_wan_control(graph, token)
+            history = submit_and_wait(graph)
             paths = engine.outputs(history, expected_ext=VIDEO_EXT)
             if not paths:
-                raise EngineError(f"el engine no devolvio ningun video para {prompt_id}")
+                raise EngineError(f"el engine no devolvio ningun video para {tracker.prompt_id}")
             names = []
             for path in paths:
                 target = gallery_dir / path.name
                 shutil.copy2(path, target)
                 names.append(target.name)
 
-        store.update(gen_id, status="done", outputs=names, kind="video")
-        job["outputs"] = names
-        job["error"] = None
-        if record is not None:
-            record["status"] = "done"
+        with lock:
+            if record is not None and record.get("status") == "cancelled":
+                raise JobCancelledError("Generación cancelada")
+            store.update(gen_id, status="done", outputs=names, kind="video")
+            job["outputs"] = names
+            job["error"] = None
+            if record is not None:
+                record["status"] = "done"
     except JobCancelledError:
-        job["outputs"] = []
-        job["error"] = None
-        if record is not None:
-            record["status"] = "cancelled"
-        try:
-            store.update(gen_id, status="cancelled", kind="video")
-        except EngineError:
-            pass
-        return
-    except Exception as exc:
-        job["outputs"] = []
-        is_cancelled = (
-            (record is not None and record.get("status") == "cancelled")
-            or (tracker is not None and getattr(tracker, "is_cancelled", False))
-        )
-        if is_cancelled:
+        with lock:
+            job["outputs"] = []
             job["error"] = None
             if record is not None:
                 record["status"] = "cancelled"
@@ -1438,12 +1602,20 @@ def run_video_generation(
                 store.update(gen_id, status="cancelled", kind="video")
             except EngineError:
                 pass
-        else:
-            job["error"] = str(exc)
+        return
+    except Exception as exc:
+        with lock:
+            job["outputs"] = []
+            is_cancelled = (
+                (record is not None and record.get("status") == "cancelled")
+                or (tracker is not None and getattr(tracker, "is_cancelled", False))
+            )
+            status = "cancelled" if is_cancelled else "error"
+            job["error"] = None if is_cancelled else str(exc)
             if record is not None:
-                record["status"] = "error"
+                record["status"] = status
             try:
-                store.update(gen_id, status="error", error=str(exc))
+                store.update(gen_id, status=status, error=job["error"], kind="video")
             except EngineError:
                 pass
     finally:

@@ -414,7 +414,7 @@ function Install-CustomNodes {
         Write-Ok ("{0} @ {1}" -f $node.id, $head)
     }
 
-    $localNodes = @('waifu_anima_patch')
+    $localNodes = @('waifu_anima_patch', 'waifu_video_control')
     foreach ($localNode in $localNodes) {
         $sourceDir = Join-Path (Join-Path $Root 'tools\custom_nodes') $localNode
         $targetDir = Join-Path $nodesDir $localNode
@@ -718,11 +718,11 @@ function Install-Ffmpeg {
     }
 
     Write-Step 'FFmpeg/FFprobe portables (tools\ffmpeg)'
-    $zip = Join-Path $StateDir 'ffmpeg-n8.1.3-win64-gpl-8.1.zip'
+    $zip = Join-Path $StateDir 'ffmpeg-9.0.2-essentials_build.zip'
     $extract = Join-Path $StateDir 'ffmpeg-extract'
-    $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-25-13-00/ffmpeg-n8.1.3-24-g92611900bb-win64-gpl-8.1.zip'
-    $sha256 = '0ed7e19d34ca040c0179068ccc6cd6d7f2217d2bcbf7604e2225e271e79bee22'
-    $bytes = 193050101
+    $url = 'https://github.com/GyanD/codexffmpeg/releases/download/9.0.2/ffmpeg-9.0.2-essentials_build.zip'
+    $sha256 = '60f467265b1e312373dbcd92200c2618a74850f98d3d078e94296bb3fa2047ba'
+    $bytes = 114768076
     try {
         New-Item -ItemType Directory -Force -Path $StateDir, $ffmpegDir | Out-Null
         Get-VerifiedFile -Url $url -Destination $zip -Sha256 $sha256 -Bytes $bytes
@@ -748,7 +748,7 @@ function Install-Ffmpeg {
     } catch {
         Write-Warn ("No se pudo instalar FFmpeg: {0}" -f $_.Exception.Message)
         Write-Warn 'Timeline/export/fade quedaran deshabilitados hasta instalarlo en tools\ffmpeg.'
-        $script:Pending += 'ffmpeg/ffprobe'
+        $script:Pending.Add('ffmpeg/ffprobe')
     }
 }
 
@@ -774,7 +774,7 @@ function Install-Shortcut {
         Write-Ok 'WAIFUSTUDIO.lnk actualizado con static\favicon.ico'
     } catch {
         Write-Warn ("No se pudo crear WAIFUSTUDIO.lnk: {0}" -f $_.Exception.Message)
-        $script:Pending += 'acceso directo WAIFUSTUDIO.lnk'
+        $script:Pending.Add('acceso directo WAIFUSTUDIO.lnk')
     }
 }
 

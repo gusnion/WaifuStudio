@@ -3,6 +3,7 @@
 // Qué no hace: no aplica pesos al sampling ni ejecuta el pipeline de inferencia.
 // Dependencias: static/js/state.js, static/js/dom.js y static/js/api.js.
 
+import { translateText } from "../i18n-core.js";
 import { state } from "../state.js";
 import { $, on, setStatus, setEditorStatus, readFileBase64 } from "../dom.js";
 import { api, postJson, putJson } from "../api.js";
@@ -731,7 +732,7 @@ async function deleteLoraEntry(loraId, options = {}) {
   const question = withFile
     ? `¿Borrar «${label}» del registro y ELIMINAR su archivo .safetensors? Esta acción no se puede deshacer.`
     : `¿Quitar «${label}» del registro? El archivo .safetensors NO se borra.`;
-  if (!window.confirm(question)) {
+  if (!window.confirm(translateText(question))) {
     return;
   }
   const query = withFile ? "?file=1" : "";

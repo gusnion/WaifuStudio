@@ -24,9 +24,9 @@ if "%EXITCODE%"=="2" set SUCCESS=1
 
 if "%SUCCESS%"=="1" (
   echo Done. Next steps:
-  echo    1) start.bat        (starts engine + app + window)
-  echo    2) healthcheck.bat  (optional: paths/services diagnostics)
-  echo    3) stop.bat         (stops app + engine)
+  echo    1^) start.bat        ^(starts engine + app + window^)
+  echo    2^) healthcheck.bat  ^(optional: paths/services diagnostics^)
+  echo    3^) stop.bat         ^(stops app + engine^)
   if "%EXITCODE%"=="2" (
     echo.
     echo Reminder: optional Civitai models are manual downloads.
