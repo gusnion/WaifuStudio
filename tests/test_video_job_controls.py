@@ -14,7 +14,7 @@ class VideoJobControlsTests(ServerVideoTestCase):
         super().setUp()
         self.started = threading.Event()
         self.release = threading.Event()
-        self.engine = Mock(video_state={"state": "running", "block": 3, "blocks": 40})
+        self.engine = Mock(video_state={"state": "running", "block": 3, "blocks": 40, "passes": 2})
         self.engine.cancel_prompt.return_value = True
         self.queue = JobQueue(self.run_video)
         self.addCleanup(self.queue.stop)
@@ -117,6 +117,7 @@ class VideoJobControlsTests(ServerVideoTestCase):
             detail = self.detail(jid)
             self.assertEqual(detail["progress"], item["progress"])
             self.assertEqual(detail["progress"]["percent"], 25.0)
+            self.assertEqual(detail["progress"]["passes"], 2)
             self.assertEqual(detail["progress"]["preview_seq"], 7)
             self.assertEqual(detail["progress"]["block"], 3)
             self.assertEqual(detail["progress"]["blocks"], 40)

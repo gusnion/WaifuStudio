@@ -24,6 +24,7 @@ function updateRow(row, job, busy) {
   if (active) {
     if (p.step != null && p.total) detail.push(tr(`paso ${p.step}/${p.total}`));
     else if (job.steps && p.step == null && !percent) detail.push(`${tr("Pasos recibidos")} 0/${job.steps}`);
+    if (p.passes > 0) detail.push(`${tr("Pasada")} ${p.passes}`);
     if (p.block != null && p.blocks) detail.push(`${tr("Bloque")} ${p.block}/${p.blocks}`);
     if (percent != null) detail.push(`${percent}%`);
     if (!detail.length && status === "running") detail.push(tr("Preparando vídeo…"));

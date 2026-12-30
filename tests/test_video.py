@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import Mock
 
 from app.config import APP_ROOT, EngineConfig
 from app.engine import ComfyEngine, EngineError, load_graph
@@ -29,6 +30,8 @@ from app.video import (
     WAN_AUDIO_NEGATIVE,
     WAN_AUDIO_POSITIVE,
     WAN_TEMPLATE_PATH,
+    _attach_wan_control,
+    _optimize_wan_graph,
     build_video_graph,
     frames_for_seconds,
     prepare_h3_graph,
@@ -633,6 +636,58 @@ class BuildVideoGraphWanProfileTests(unittest.TestCase):
         graph = build_video_graph(self.job(preset="calidad", aspect="horizontal"))
         self.assertEqual(graph["9"]["inputs"]["width"], 1024)
         self.assertEqual(graph["9"]["inputs"]["height"], 576)
+
+    def test_optimizacion_wan_respeta_perfil_y_control_en_cada_rama(self):
+        engine = Mock()
+        engine.object_info.return_value = {
+            "WanContextWindowsManual": {},
+            "ModelAttentionBackend": {"input": {"required": {
+                "attention": ["COMBO", {"options": ["pytorch attention", "comfy kitchen attention"]}],
+            }}},
+        }
+        for template in (WAN_TEMPLATE_PATH, WAN_AIO_TEMPLATE_PATH, WAN_FLF_TEMPLATE_PATH):
+            with self.subTest(template=template.name):
+                graph = build_video_graph(self.job(
+                    template=str(template), last_image_name="b.png", preset="calidad",
+                    frames=241, aspect="horizontal",
+                ))
+                original = copy.deepcopy(graph)
+                _optimize_wan_graph(graph, engine)
+                _attach_wan_control(graph, "test")
+                self.assertEqual(graph["9"], original["9"])
+                self.assertEqual(graph["9"]["inputs"]["length"], 241)
+                self.assertEqual(graph["14"]["class_type"], "VAEDecodeTiled")
+                self.assertEqual(graph["14"]["inputs"]["samples"], original["14"]["inputs"]["samples"])
+                for sampler in ("12", "13") if "13" in graph else ("12",):
+                    inputs = graph[sampler]["inputs"]
+                    self.assertEqual(inputs, {**original[sampler]["inputs"], "model": [f"waifu_control_{sampler}", 0]})
+                    control = graph[inputs["model"][0]]
+                    window = graph[control["inputs"]["model"][0]]
+                    self.assertEqual(window["class_type"], "WanContextWindowsManual")
+                    self.assertEqual(window["inputs"]["context_length"], 81)
+                    self.assertIs(window["inputs"]["retain_first_frame"], template != WAN_FLF_TEMPLATE_PATH)
+                    attention = graph[window["inputs"]["model"][0]]
+                    self.assertEqual(attention["class_type"], "ModelAttentionBackend")
+                    self.assertEqual(attention["inputs"]["model"], original[sampler]["inputs"]["model"])
+
+    def test_wan_sin_int8_mantiene_atencion_y_limita_solo_clips_largos(self):
+        engine = Mock()
+        engine.object_info.return_value = {"WanContextWindowsManual": {}}
+        for frames in (17, 33, 49, 81, 85, 129, 161, 193, 241):
+            graph = build_video_graph(self.job(frames=frames))
+            original = copy.deepcopy(graph)
+            _optimize_wan_graph(graph, engine)
+            if frames <= 81:
+                self.assertEqual(graph, original)
+            else:
+                self.assertEqual(graph["wan_window_12"]["inputs"]["model"], ["10", 0])
+                self.assertEqual(graph["9"]["inputs"]["length"], frames)
+
+    def test_wan_sin_soporte_de_ventanas_no_lanza_un_clip_largo_por_error(self):
+        engine = Mock()
+        engine.object_info.return_value = {}
+        with self.assertRaisesRegex(EngineError, "WanContextWindowsManual"):
+            _optimize_wan_graph(build_video_graph(self.job(frames=241)), engine)
 
     def test_overrides_ganan_sobre_preset(self):
         graph = build_video_graph(self.job(preset="calidad", steps=4, shift=5.0))
@@ -1527,6 +1582,24 @@ class RunVideoTests(VideoTestCase):
         graph = transport.submits[0]["prompt"]
         self.assertEqual(graph["9"]["inputs"]["width"], 768)
         self.assertEqual(graph["9"]["inputs"]["height"], 432)
+
+    def test_preview_wan_usa_int8_sin_ventanas_solo_si_se_solicita(self):
+        for optimize in (True, False):
+            transport = FakeVideoTransport(self.config)
+            engine = self.factory(transport)()
+            engine.object_info = Mock(return_value={
+                "ModelAttentionBackend": {"input": {"required": {
+                    "attention": ["COMBO", {"options": ["comfy kitchen attention"]}],
+                }}},
+            })
+            job = self.make_job(template=str(WAN_AIO_TEMPLATE_PATH), frames=33,
+                                preset="rapido", wan_optimize=optimize)
+            run_video_generation(job, config=self.config, store=self.store, engine_factory=lambda: engine)
+            graph = transport.submits[0]["prompt"]
+            self.assertEqual("wan_attention_12" in graph, optimize)
+            self.assertEqual(engine.object_info.called, optimize)
+            self.assertNotIn("wan_window_12", graph)
+            self.assertEqual(graph["14"]["class_type"], "VAEDecode")
 
     def test_preset_del_job_se_aplica_al_grafo(self):
         transport = FakeVideoTransport(self.config)

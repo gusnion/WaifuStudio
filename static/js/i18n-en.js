@@ -1,5 +1,13 @@
 // Textos nuevos que aún no figuran en el catálogo generado de i18n-data.js.
 export const EN = {
+  "El perfil y la orientación determinan la resolución. En Manual puedes elegirla.": "The preset and orientation determine the resolution. Choose Manual to set it yourself.",
+  "Para probar el movimiento, usa Fast con un clip de 1 a 3 s.": "To preview the motion, try Fast with a 1–3 second clip.",
+  "Los clips más largos y las resoluciones más altas requieren más memoria. Más pasos aumentan el tiempo de generación.": "Longer clips and higher resolutions need more memory. More steps increase render time.",
+  "Optimizar el uso de memoria de la GPU": "Optimize for GPU memory",
+  "WanContextWindowsManual no disponible. Actualiza ComfyUI o desactiva la optimización.": "WanContextWindowsManual is unavailable. Update ComfyUI or turn off GPU memory optimization.",
+  "Con más de 81 fotogramas se usan ventanas solapadas. El movimiento puede variar. Los clips cortos pueden usar atención más rápida si está disponible.": "Clips over 81 frames use overlapping windows. Motion may differ. Short clips can use faster attention when available.",
+  "fotogramas": "frames",
+  "pasos": "steps",
   "Cola de vídeo": "Video queue",
   "Última consulta": "Last checked",
   "Desde el envío": "Since submission",
@@ -12,6 +20,7 @@ export const EN = {
   "En espera": "On hold",
   "GPU reservada": "GPU reserved",
   "Bloque": "Block",
+  "Pasada": "Pass",
   "Nodo": "Node",
   "No se pudo actualizar la cola": "Could not refresh the queue",
   "! Instalar dependencias": "! Install dependencies",

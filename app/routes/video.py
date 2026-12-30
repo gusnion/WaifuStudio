@@ -177,6 +177,9 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
     h3_variant = None
     sage = False
     if engine_kind == "wan":
+        wan_optimize = payload.get("wan_optimize", False)
+        if not isinstance(wan_optimize, bool):
+            raise EngineError("wan_optimize invalido; usar booleano")
         profile = resolve_wan_profile(
             preset=payload.get("preset"),
             aspect=aspect,
@@ -393,6 +396,7 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
         stored_params["width"] = width
         stored_params["height"] = height
         stored_params["wan_model"] = wan_model
+        stored_params["wan_optimize"] = wan_optimize
     if h3_profile is not None:
         stored_params["profile"] = h3_profile["id"]
         stored_params["variant"] = h3_variant["id"]
@@ -443,6 +447,7 @@ async def api_video_generate(request: Request, payload: dict = Body(...)) -> Any
         job["width"] = width
         job["height"] = height
         job["wan_model"] = wan_model
+        job["wan_optimize"] = wan_optimize
     if h3_profile is not None:
         job["profile"] = h3_profile["id"]
         job["variant"] = h3_variant["id"]

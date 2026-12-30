@@ -1278,6 +1278,59 @@ def concat_videos(
         concat_txt.unlink(missing_ok=True)
 
 
+def _optimize_wan_graph(graph: dict, engine: ComfyEngine) -> None:
+    """Limita el contexto temporal sin recortar la secuencia ni cambiar el preset."""
+    window = 81
+    is_i2v = any(n["class_type"] == "WanImageToVideo" for n in graph.values())
+    _, video = _find_node(graph, "WanImageToVideo" if is_i2v else "WanFirstLastFrameToVideo")
+    long_clip = video["length"] > window
+    if long_clip and "WanContextWindowsManual" not in engine.object_info("WanContextWindowsManual"):
+        raise EngineError(
+            "WanContextWindowsManual no disponible. Actualiza ComfyUI o desactiva la optimización."
+        )
+
+    # Solo usar INT8 cuando el propio engine lo ofrece. No cambia los demás modelos.
+    try:
+        backend = engine.object_info("ModelAttentionBackend")["ModelAttentionBackend"]
+        options = backend["input"]["required"]["attention"][1]["options"]
+        use_int8 = "comfy kitchen attention" in options
+    except (EngineError, KeyError, IndexError, TypeError):
+        use_int8 = False
+
+    for node_id, node in list(graph.items()):
+        if long_clip and node["class_type"] == "VAEDecode":
+            node["class_type"] = "VAEDecodeTiled"
+            node["inputs"].update(tile_size=512, overlap=64, temporal_size=64, temporal_overlap=8)
+        if node["class_type"] not in SAMPLER_CLASSES:
+            continue
+        inputs = node["inputs"]
+        if use_int8:
+            attention_id = f"wan_attention_{node_id}"
+            graph[attention_id] = {
+                "class_type": "ModelAttentionBackend",
+                "inputs": {"model": inputs["model"], "attention": "comfy kitchen attention"},
+            }
+            inputs["model"] = [attention_id, 0]
+        if long_clip:
+            window_id = f"wan_window_{node_id}"
+            graph[window_id] = {
+                "class_type": "WanContextWindowsManual",
+                "inputs": {
+                    "model": inputs["model"],
+                    "context_length": window,
+                    "context_overlap": 30,
+                    "context_schedule": "standard_static",
+                    "context_stride": 1,
+                    "closed_loop": False,
+                    "fuse_method": "pyramid",
+                    "freenoise": True,
+                    "retain_first_frame": is_i2v,
+                    "split_conds_to_windows": False,
+                },
+            }
+            inputs["model"] = [window_id, 0]
+
+
 def _attach_wan_control(graph: dict, token: str) -> None:
     """Intercala el control solo en las ramas de modelo que usan los samplers."""
     for node_id, node in list(graph.items()):
@@ -1427,6 +1480,8 @@ def run_video_generation(
             names = [final_mp4_name]
         else:
             graph = build_video_graph(job)
+            if job.get("engine") == "wan" and job.get("wan_optimize"):
+                _optimize_wan_graph(graph, engine)
             if enable_control and job.get("engine") == "wan":
                 token = engine.enable_video_control()
                 if token:

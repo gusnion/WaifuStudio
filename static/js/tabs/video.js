@@ -26,10 +26,12 @@ import {
 } from "../dom.js";
 import { postJson, enqueueJobs } from "../api.js";
 import { initVideoJobs, videoJobLabel } from "./video_jobs.js";
-import { t } from "../i18n.js";
+import { t, translateText } from "../i18n.js";
 import { createGalleryReader } from "./gallery_refresh.js";
 import {
   defaultH3Seconds,
+  fillH3Seconds,
+  wanFramesForSeconds,
   selectedH3Profile,
   selectedH3Size,
   fillH3Sizes,
@@ -390,6 +392,7 @@ function videoReuseParams(params = {}) {
     ref_video,
     preset,
     wan_model,
+    wan_optimize: p.wan_optimize === true,
     steps: wanSteps,
     shift: wanShift,
     motion_negative: motionNegative,
@@ -482,6 +485,7 @@ async function reuseVideoGeneration(item) {
   $("video-mode").value = reused.mode;
   if ($("video-wan-preset")) setSelectValue($("video-wan-preset"), reused.preset);
   if ($("video-wan-model")) setSelectValue($("video-wan-model"), reused.wan_model);
+  if ($("video-wan-optimize")) $("video-wan-optimize").checked = reused.wan_optimize;
   if ($("video-h3-aspect")) {
     setSelectValue(
       $("video-h3-aspect"),
@@ -504,8 +508,9 @@ async function reuseVideoGeneration(item) {
   setSelectValue($("video-h3-variant"), reused.variant);
 
   $("video-h3-sage").checked = reused.sage;
-  if (reused.seconds != null && state.videoH3Seconds.includes(reused.seconds)) {
-    $("video-h3-seconds").value = String(reused.seconds);
+  if (reused.seconds != null) {
+    fillH3Seconds();
+    setSelectValue($("video-h3-seconds"), String(reused.seconds));
   }
   if (reused.width != null && reused.height != null) {
     setSelectValue($("video-h3-size"), `${reused.width}x${reused.height}`);
@@ -568,6 +573,7 @@ function startNewVideo() {
   if ($("video-engine")) $("video-engine").value = "wan";
   if ($("video-mode")) $("video-mode").value = "i2v";
   if ($("video-wan-model")) setSelectValue($("video-wan-model"), "nsfw_aio");
+  if ($("video-wan-optimize")) $("video-wan-optimize").checked = true;
   if ($("video-wan-preset")) setSelectValue($("video-wan-preset"), "rapido");
   if ($("video-negative")) $("video-negative").value = "";
   if ($("video-wan-sampler")) setSelectValue($("video-wan-sampler"), "euler");
@@ -777,6 +783,7 @@ async function generateWanVideo() {
   const payload = {
     engine: "wan",
     wan_model: wanModel,
+    wan_optimize: $("video-wan-optimize")?.checked === true,
     mode,
     image_b64: await readFileBase64(first),
     motion_positive: prompt,
@@ -1003,9 +1010,8 @@ function updateWanResolutionOptions() {
     select.appendChild(option);
   }
   const values = [...select.options].map((opt) => opt.value);
-  select.value = values.includes(previous)
-    ? previous
-    : WAN_MANUAL_RESOLUTIONS[aspect][0].join("x");
+  const rotated = previous.split("x").reverse().join("x");
+  select.value = values.includes(previous) ? previous : values.includes(rotated) ? rotated : values[0];
 }
 
 function updateWanModelState() {
@@ -1047,6 +1053,7 @@ function updateWanAdvancedState() {
   }
   const details = $("video-wan-advanced");
   if (details && manual) details.open = true;
+  updateWanSizeInfo();
 }
 
 function updateWanSizeInfo() {
@@ -1060,8 +1067,15 @@ function updateWanSizeInfo() {
     const parts = resolution.split("x").map(Number);
     if (parts.length === 2 && parts.every(Number.isFinite)) size = parts;
   }
-  el.textContent = `Salida Wan: ${size[0]}×${size[1]} (${aspect === "vertical" ? "vertical 9:16" : "horizontal 16:9"})`;
-  updateWanAdvancedState();
+  const seconds = Number($("video-h3-seconds")?.value || 5);
+  const steps = WAN_PRESET_DEFAULTS[preset]?.steps ?? Number($("video-wan-steps")?.value || 20);
+  el.textContent = [
+    `${seconds} s`,
+    `${wanFramesForSeconds(seconds)} ${translateText("fotogramas")}`,
+    `${VIDEO_FPS} fps`,
+    size.join("×"),
+    `${steps} ${translateText(steps === 1 ? "paso" : "pasos")}`,
+  ].join(" · ");
 }
 
 function applyVideoEngine() {
@@ -1108,7 +1122,7 @@ function applyVideoEngine() {
 
   const h3Only = [
     "video-h3-profile-field",
-    "video-h3-profile-field",
+    "video-h3-seconds-info",
     "video-h3-size-field",
     "video-h3-res-badge-wrap",
     "video-h3-encoder-field",
@@ -1121,8 +1135,9 @@ function applyVideoEngine() {
     const el = $(id);
     if (el) el.style.display = isWan ? "none" : "";
   }
-  const wanPreset = $("video-wan-preset-field");
-  if (wanPreset) wanPreset.style.display = isWan ? "" : "none";
+  for (const id of ["video-wan-preset-field", "video-wan-optimize-field", "video-wan-size-info"]) {
+    if ($(id)) $(id).style.display = isWan ? "" : "none";
+  }
 
   if (mode === "ref2va" || mode === "v2v") {
     setSelectValue($("video-h3-profile"), "ref2va");
@@ -1132,7 +1147,7 @@ function applyVideoEngine() {
   updateH3Variants();
   updateH3SecondsAvailability();
   updateH3Notes();
-  updateWanSizeInfo();
+  updateWanAdvancedState();
   updateWanModelState();
 }
 
@@ -1188,8 +1203,12 @@ function initVideoTab() {
     updateWanModelState();
     updateWanSizeInfo();
   });
-  on("video-wan-preset", "change", updateWanSizeInfo);
-  on("video-h3-aspect", "change", updateWanSizeInfo);
+  on("video-wan-preset", "change", updateWanAdvancedState);
+  on("video-h3-aspect", "change", updateWanAdvancedState);
+  on("video-h3-seconds", "change", updateWanSizeInfo);
+  on("video-wan-resolution", "change", updateWanSizeInfo);
+  on("video-wan-steps", "input", updateWanSizeInfo);
+  window.addEventListener("waifu:language-changed", updateWanSizeInfo);
   on("video-v2v-input", "change", (event) => {
     const file = event.target.files && event.target.files[0];
     const wrap = $("video-v2v-preview-wrap");

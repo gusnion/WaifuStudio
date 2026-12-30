@@ -75,7 +75,7 @@ def _summary(job_id: str, job: dict, status: str) -> dict:
         if video.get("state") in ("running", "pausing", "paused"):
             status = video["state"]
             can_pause = status == "running"
-            for key in ("block", "blocks"):
+            for key in ("passes", "block", "blocks"):
                 if key in video:
                     progress[key] = video[key]
     return {

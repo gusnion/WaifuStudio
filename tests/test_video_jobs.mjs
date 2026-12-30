@@ -114,11 +114,11 @@ test("los controles siguen al ID del servidor y reflejan la pausa real", async t
   assert.equal(info.children[1].textContent, "Preparing video…");
   assert.equal(bar.value, undefined);
   assert.equal(toggle["aria-label"], "Pause #20");
-  active.progress = { step: 2, total: 5, percent: 40, block: 7, blocks: 40, node: 6 };
+  active.progress = { step: 2, total: 5, percent: 40, block: 7, blocks: 40, passes: 3, node: 6 };
   await tick();
   assert.equal(rows[0].children[1], toggle);
   assert.equal(bar.value, 40);
-  assert.match(info.children[1].textContent, /step 2\/5 · Block 7\/40 · 40% · Node 6/);
+  assert.match(info.children[1].textContent, /step 2\/5 · Pass 3 · Block 7\/40 · 40% · Node 6/);
   await toggle.click();
   assert.equal(info.children[0].textContent, "#20 · Pausing...");
   active.status = "paused";

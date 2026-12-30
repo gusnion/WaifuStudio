@@ -369,6 +369,10 @@ class VideoGenerateValidationTests(ServerVideoTestCase):
             with self.subTest(value=value):
                 self.assert_400(self.payload(motion_positive=value))
 
+    def test_wan_optimize_solo_acepta_booleanos(self):
+        for value in ("false", 1, None):
+            self.assert_400(self.payload(wan_optimize=value))
+
     def test_aspect_invalido_400(self):
         self.assert_400(self.payload(aspect="cuadrado"))
 
@@ -950,6 +954,22 @@ class VideoGenerateEnqueueTests(ServerVideoTestCase):
         self.assertIn("wan22_aio_i2v_nsfw_432x768.api.json", job["template"])
         params = self.store.list()[0]["params"]
         self.assertEqual(params["wan_model"], "nsfw_aio")
+
+    def test_wan_optimize_se_conserva_en_la_cola_y_galeria(self):
+        queue = RecordingQueue()
+        client = self.make_client(queue=queue)
+        for options in ({}, {"wan_optimize": True}, {"wan_optimize": False}):
+            response = client.post("/api/video/generate", json={
+                "engine": "wan", "wan_model": "nsfw_aio", "image_b64": PNG_B64,
+                "motion_positive": "Slow zoom.", "preset": "calidad", "seconds": 15,
+                **options,
+            })
+            self.assertEqual(response.status_code, 200)
+            job = queue.jobs[-1]
+            self.assertEqual(job["frames"], 241)
+            self.assertIs(job["wan_optimize"], options.get("wan_optimize", False))
+            params = self.store.get(job["gen_id"])["params"]
+            self.assertIs(params["wan_optimize"], job["wan_optimize"])
 
     def test_wan_aio_rechaza_flf2v_e_invalido(self):
         flf = self.make_client().post(
