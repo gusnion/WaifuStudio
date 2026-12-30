@@ -3,6 +3,7 @@
 // Qué no hace: no genera nuevos medios ni entrena modelos LoRA.
 // Dependencias: static/js/state.js, static/js/dom.js y static/js/api.js.
 
+import { translateText } from "../i18n-core.js";
 import { state, GALLERY_PAGE_SIZE } from "../state.js";
 import {
   $,
@@ -345,7 +346,7 @@ function closeGalleryModal() {
 async function deleteGalleryItem() {
   if (!galleryModalItem) return;
   const id = galleryModalItem.id;
-  if (!confirm(`¿Eliminar la generación #${id} y sus archivos del disco?`)) return;
+  if (!confirm(translateText(`¿Eliminar la generación #${id} y sus archivos del disco?`))) return;
   try {
     await api(`/api/gallery/${id}`, { method: "DELETE" });
     closeGalleryModal();
@@ -357,7 +358,7 @@ async function deleteGalleryItem() {
 }
 
 async function cleanFailedGenerations() {
-  if (!confirm("¿Eliminar todas las generaciones fallidas de la base de datos?")) return;
+  if (!confirm(translateText("¿Eliminar todas las generaciones fallidas de la base de datos?"))) return;
   try {
     const res = await api("/api/gallery/clean_failed", { method: "POST" });
     setStatus(`Limpieza completada: ${res.cleaned} generaciones eliminadas.`);
@@ -418,7 +419,7 @@ async function refreshCustomTagsList() {
         delBtn.textContent = "Eliminar";
         delBtn.title = `Eliminar ${t.name}`;
         delBtn.addEventListener("click", async () => {
-          if (!confirm(`¿Eliminar tag personalizada "${t.name}"?`)) return;
+          if (!confirm(translateText(`¿Eliminar tag personalizada "${t.name}"?`))) return;
           try {
             await api(`/api/tags/custom/${encodeURIComponent(t.name)}`, { method: "DELETE" });
             $("custom-tags-status").textContent = `Tag "${t.name}" eliminada`;
