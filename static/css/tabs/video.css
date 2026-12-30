@@ -18,7 +18,13 @@
 .video-jobs-heading {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
+}
+
+#video-jobs-checked {
+  margin-inline-start: auto;
+  color: var(--muted);
 }
 
 #video-jobs-count {

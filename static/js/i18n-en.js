@@ -1,6 +1,9 @@
 // Textos nuevos que aún no figuran en el catálogo generado de i18n-data.js.
 export const EN = {
   "Cola de vídeo": "Video queue",
+  "Última consulta": "Last checked",
+  "Desde el envío": "Since submission",
+  "Pasos recibidos": "Steps reported",
   "En pausa": "Paused",
   "Pausando...": "Pausing...",
   "Pausar": "Pause",

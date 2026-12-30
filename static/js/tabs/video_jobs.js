@@ -23,10 +23,16 @@ function updateRow(row, job, busy) {
   if (status === "paused") detail.push(tr(active ? "GPU reservada" : "En espera"));
   if (active) {
     if (p.step != null && p.total) detail.push(tr(`paso ${p.step}/${p.total}`));
+    else if (job.steps && p.step == null && !percent) detail.push(`${tr("Pasos recibidos")} 0/${job.steps}`);
     if (p.block != null && p.blocks) detail.push(`${tr("Bloque")} ${p.block}/${p.blocks}`);
     if (percent != null) detail.push(`${percent}%`);
     if (!detail.length && status === "running") detail.push(tr("Preparando vídeo…"));
     if (p.node != null) detail.push(`${tr("Nodo")} ${p.node}`);
+  }
+  const seconds = Math.floor((Date.now() - Date.parse(job.created_at)) / 1000);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+    detail.push(`${tr("Desde el envío")} ${elapsed}`);
   }
   row.item.dataset.status = status;
   const title = `#${gen_id} · ${videoJobLabel(status)}`;
@@ -74,7 +80,7 @@ export function initVideoJobs(onChange) {
   const list = $("video-jobs-list");
   const error = $("video-jobs-error");
   const rows = new Map();
-  const kinds = new Map();
+  const metadata = new Map();
   const busy = new Set();
   const cancelled = new Set();
   const visible = () => $("panel-video").classList.contains("active") && !document.hidden;
@@ -84,16 +90,17 @@ export function initVideoJobs(onChange) {
   async function readJob(job) {
     const { job_id: id, gen_id: gen } = job;
     if (!id || gen == null || cancelled.has(id)) return null;
-    let kind = job.kind || kinds.get(gen);
+    let info = metadata.get(id);
     let item = state.videoViewer.items.find(item => item.id === gen);
-    if (!kind) {
-      if (!item?.kind) item = await api(`/api/gallery/${encodeURIComponent(gen)}`, { timeoutMs });
-      kind = item.kind;
-      kinds.set(gen, kind);
+    if (!info) {
+      if (!item?.kind && !job.kind) item = await api(`/api/gallery/${encodeURIComponent(gen)}`, { timeoutMs });
+      info = { kind: job.kind || item?.kind, steps: item?.params?.steps, created_at: item?.created_at };
+      if (item || info.kind !== "video") metadata.set(id, info);
     }
     if (!job.kind && item?.status === "cancelled") cancelled.add(id);
     if (cancelled.has(id)) return null;
-    if (kind !== "video") return null;
+    if (info.kind !== "video") return null;
+    job = { ...info, ...job };
     if (job.progress || job.status !== "running") return job;
     const detail = await api(jobPath(id), { timeoutMs });
     return detail.status === "running" ? { ...job, progress: detail.progress } : null;
@@ -148,6 +155,11 @@ export function initVideoJobs(onChange) {
       const results = await Promise.allSettled(items.map(readJob));
       if (request !== revision || !visible()) return;
       retry = results.some(result => result.status === "rejected" && result.reason?.status !== 404);
+      const checked = $("video-jobs-checked");
+      if (checked && !retry) checked.textContent = `${tr("Última consulta")} ${new Date().toLocaleTimeString()}`;
+      const current = new Set(items.map(item => item.job_id));
+      for (const id of metadata.keys()) if (!current.has(id)) metadata.delete(id);
+      for (const id of cancelled) if (!current.has(id)) cancelled.delete(id);
       jobs = results.map(result => result.value).filter(Boolean);
       jobs.sort((a, b) => Number(b.is_active ?? b.status === "running") - Number(a.is_active ?? a.status === "running"));
       render(retry ? tr("No se pudo actualizar la cola") : actionError);

@@ -161,10 +161,13 @@ test("servidor anterior: cancelar solo vídeos, sin reactivar cancelados", async
     return Response.json({ status: "cancelled" });
   });
   video.active = true;
-  state.videoViewer.items = [{ id: 1, kind: "video" }];
+  state.videoViewer.items = [
+    { id: 1, kind: "video", params: { steps: 30 }, created_at: new Date(Date.now() - 65000).toISOString() },
+  ];
   await refresh();
   assert.equal(rows.length, 2);
   assert.equal(rows[0].children[3].value, 17);
+  assert.match(rows[0].children[0].children[1].textContent, /Since submission 1:0\d/);
   assert.equal(rows[1].children[1].hidden, true);
   await rows[1].children[2].click();
   await tick();
