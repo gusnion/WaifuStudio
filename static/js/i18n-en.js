@@ -1,5 +1,16 @@
 // Textos nuevos que aún no figuran en el catálogo generado de i18n-data.js.
 export const EN = {
+  "Cola de vídeo": "Video queue",
+  "En pausa": "Paused",
+  "Pausando...": "Pausing...",
+  "Pausar": "Pause",
+  "Reanudar": "Resume",
+  "Preparando vídeo…": "Preparing video…",
+  "En espera": "On hold",
+  "GPU reservada": "GPU reserved",
+  "Bloque": "Block",
+  "Nodo": "Node",
+  "No se pudo actualizar la cola": "Could not refresh the queue",
   "! Instalar dependencias": "! Install dependencies",
   "\"Exportar MP4\"": "\"Export MP4\"",
   "(compatibilidad no verificada)": "(compatibility unverified)",
