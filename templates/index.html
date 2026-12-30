@@ -400,7 +400,7 @@
         <div class="generate-block">
           <div class="generate-row">
             <button id="btn-video-generate" class="primary" type="button">Generar video</button>
-            <button id="btn-video-cancel" class="hidden" type="button">Cancelar</button>
+            <button id="btn-video-cancel" class="hidden" type="button" hidden disabled>Cancelar</button>
             <button id="btn-video-seed-random" type="button" title="Seed aleatoria" aria-label="Aleatoria" aria-pressed="false"><svg class="icon-dice" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.2"/><circle cx="16" cy="8" r="1.2"/><circle cx="8" cy="16" r="1.2"/><circle cx="16" cy="16" r="1.2"/><circle cx="12" cy="12" r="1.2"/></svg></button>
           </div>
           <p id="video-status" class="status">Listo</p>
@@ -411,6 +411,15 @@
             <p id="video-progress-text" class="progress-text">paso -/-</p>
           </div>
         </div>
+        <section id="video-jobs" aria-labelledby="video-jobs-title" hidden>
+          <div class="video-jobs-heading">
+            <strong id="video-jobs-title">Cola de vídeo</strong>
+            <span id="video-jobs-count"></span>
+            <small id="video-jobs-checked"></small>
+          </div>
+          <p id="video-jobs-error" role="alert" hidden></p>
+          <ol id="video-jobs-list"></ol>
+        </section>
         <select id="video-engine" class="hidden" style="display: none;">
           <option value="wan" selected>Wan 2.2 I2V</option>
         </select>

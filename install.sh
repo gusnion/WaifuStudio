@@ -97,10 +97,12 @@ if [ "$OS" != "Darwin" ] && [ "$WITH_ENGINE" -eq 1 ]; then
   if [ -f "$ROOT/ComfyUI/requirements.txt" ]; then
     uv pip install --python "$VENV_DIR/bin/python" -r "$ROOT/ComfyUI/requirements.txt"
   fi
-  if [ -d "$ROOT/tools/custom_nodes/waifu_anima_patch" ]; then
-    mkdir -p "$ROOT/ComfyUI/custom_nodes"
-    ln -sfn "$ROOT/tools/custom_nodes/waifu_anima_patch" "$ROOT/ComfyUI/custom_nodes/waifu_anima_patch"
-  fi
+  for local_node in waifu_anima_patch waifu_video_control; do
+    if [ -d "$ROOT/tools/custom_nodes/$local_node" ]; then
+      mkdir -p "$ROOT/ComfyUI/custom_nodes"
+      ln -sfn "$ROOT/tools/custom_nodes/$local_node" "$ROOT/ComfyUI/custom_nodes/$local_node"
+    fi
+  done
 fi
 
 # 4. Permisos ejecutables en lanzadores

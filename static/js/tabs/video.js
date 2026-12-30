@@ -3,6 +3,7 @@
 // Qué no hace: no realiza inpainting estático ni entrena checkpoints de vídeo.
 // Dependencias: static/js/state.js, static/js/dom.js, static/js/api.js y tabs/video_h3.js.
 
+import { initVideoJobs, videoJobLabel } from "./video_jobs.js";
 import {
   state,
   VIDEO_PAGE_SIZE,
@@ -38,6 +39,8 @@ import {
 } from "./video_h3.js";
 
 let v2vPreviewObjectUrl = null;
+let refreshVideoJobs;
+let videoStatuses = new Map();
 const videoPreviewObjectUrls = new Map();
 
 function clearVideoInputPreview(wrapId) {
@@ -112,11 +115,9 @@ function updateVideoPreview() {
     video.removeAttribute("src");
     video.classList.add("hidden");
     empty.classList.remove("hidden");
-    empty.textContent = item
-      ? item.status === "error"
-        ? "Sin resultado (error)"
-        : "Sin resultado"
-      : "Sin videos";
+    empty.textContent = !item ? "Sin videos"
+      : item.status === "error" ? "Sin resultado (error)"
+      : videoJobLabel(videoStatuses.get(item.id) || item.status);
   }
   const info = $("video-preview-info");
   info.textContent = item
@@ -140,6 +141,7 @@ function renderVideoThumbs() {
   }
   for (const item of items) {
     const selected = item.id === viewer.selectedId;
+    const status = videoStatuses.get(item.id) || item.status;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "video-thumb";
@@ -164,20 +166,20 @@ function renderVideoThumbs() {
         { once: true }
       );
       button.appendChild(thumb);
-    } else if (item.status === "queued" || item.status === "running") {
+    } else if (["queued", "running", "pausing", "paused"].includes(status)) {
       const pending = document.createElement("span");
-      pending.className = `thumb-pending is-${item.status}`;
+      pending.className = `thumb-pending is-${status}`;
       const spinner = document.createElement("span");
       spinner.className = "queue-spinner";
       const label = document.createElement("span");
-      label.textContent = item.status === "running" ? "Generando" : "En cola";
-      pending.appendChild(spinner);
+      label.textContent = videoJobLabel(status);
+      if (status !== "paused") pending.appendChild(spinner);
       pending.appendChild(label);
       button.appendChild(pending);
     } else {
       const missing = document.createElement("span");
       missing.className = "thumb-missing";
-      missing.textContent = item.status === "error" ? "Error" : "Sin resultado";
+      missing.textContent = status === "error" ? "Error" : videoJobLabel(status);
       button.appendChild(missing);
     }
     button.addEventListener("click", () => {
@@ -202,6 +204,7 @@ async function loadVideoViewer({ selectNewest = false } = {}) {
   const viewer = state.videoViewer;
   const pageSize = getThumbsCapacity("video-thumbs");
   viewer.pageSize = pageSize;
+  refreshVideoJobs?.();
   viewer.page = Math.max(1, viewer.page);
   const offset = (viewer.page - 1) * pageSize;
   try {
@@ -825,8 +828,7 @@ async function generateWanVideo() {
       statusFn: setVideoJobStatus,
       onDone: reloadVideoViewerFirstPage,
       progressFn: setVideoProgress,
-      manageCancel: true,
-      cancelButtonId: "btn-video-cancel",
+      manageCancel: false,
     });
   } catch (error) {
     setVideoStatus(error.message, true);
@@ -950,8 +952,7 @@ async function generateVideo() {
       statusFn: setVideoJobStatus,
       onDone: reloadVideoViewerFirstPage,
       progressFn: setVideoProgress,
-      manageCancel: true,
-      cancelButtonId: "btn-video-cancel",
+      manageCancel: false,
     });
   } catch (error) {
     setVideoStatus(error.message, true);
@@ -1141,6 +1142,15 @@ function sendSelectedVideoToTimeline() {
 }
 
 function initVideoTab() {
+  refreshVideoJobs = initVideoJobs(jobs => {
+    const before = videoStatuses;
+    videoStatuses = new Map(jobs.map(job => [job.gen_id, job.status]));
+    const items = state.videoViewer.items;
+    if (items.some(({ id }) => before.has(id) && !videoStatuses.has(id))) {
+      loadVideoViewer();
+    }
+    if (items.some(({ id }) => before.get(id) !== videoStatuses.get(id))) renderVideoViewer();
+  });
   on("video-prev-page", "click", () => {
     state.videoViewer.page -= 1;
     loadVideoViewer();
@@ -1158,7 +1168,6 @@ function initVideoTab() {
     loadVideoViewer();
   });
   on("btn-video-generate", "click", generateVideo);
-  on("btn-video-cancel", "click", cancelJob);
   on("btn-video-to-timeline", "click", sendSelectedVideoToTimeline);
   window.addEventListener("waifu:queue-updated", () => {
     const btn = $("btn-video-generate");

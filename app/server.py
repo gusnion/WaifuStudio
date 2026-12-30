@@ -120,7 +120,10 @@ def create_app(
             run_training_job(job, config=cfg, store=st, vision=vision_service)
         elif kind == "video":
             rec = _JOBS.setdefault(job["gen_id"], {"prompt_id": None, "tracker": None, "status": "queued", "engine": None, "kind": "video"})
-            run_video_generation(job, config=cfg, store=st, engine_factory=video_factory, record=rec)
+            run_video_generation(
+                job, config=cfg, store=st, engine_factory=video_factory, record=rec,
+                enable_control=engine_factory is None,
+            )
         elif kind == "audio":
             rec = _JOBS.setdefault(job["gen_id"], {"prompt_id": None, "tracker": None, "status": "queued", "engine": None, "kind": "audio"})
             run_audio_generation(job, config=cfg, store=st, engine_factory=video_factory, record=rec)

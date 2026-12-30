@@ -1,0 +1,91 @@
+"""Control local de una generación Wan entre bloques del modelo."""
+
+from threading import Condition
+from time import monotonic
+
+from aiohttp import web
+from comfy.model_management import throw_exception_if_processing_interrupted
+from server import PromptServer
+
+# ComfyUI ejecuta un único prompt. Sus ramas high y low comparten el control.
+_gate = Condition()
+_active = None
+
+
+class _Render:
+    def __init__(self, token):
+        self.token = token
+        self.state = "running"
+        self.block = self.blocks = self.passes = 0
+        self.deadline = 0.0
+
+    def after_block(self, out):
+        with _gate:
+            self.block = out["block_index"] + 1
+            self.blocks = out["transformer_options"]["total_blocks"]
+            if self.block == 1:
+                self.passes += 1
+            if self.state != "running":
+                try:
+                    while self.state != "running" and self is _active:
+                        throw_exception_if_processing_interrupted()
+                        remaining = self.deadline - monotonic()
+                        if remaining <= 0:
+                            break
+                        self.state = "paused"
+                        _gate.wait(min(0.25, remaining))
+                finally:
+                    self.state = "running"
+        return out
+
+
+@PromptServer.instance.routes.get("/waifu/video/{token}")
+@PromptServer.instance.routes.post("/waifu/video/{token}/{action}")
+async def video_control(request):
+    action = request.match_info.get("action")
+    with _gate:
+        run = _active
+        if run is None or run.token != request.match_info["token"]:
+            return web.json_response({"error": "Control no disponible"}, status=404)
+        if action not in (None, "pause", "resume"):
+            return web.json_response({"error": "Acción desconocida"}, status=404)
+        now = monotonic()
+        if run.state != "running" and (action == "resume" or now >= run.deadline):
+            run.state = "running"
+            _gate.notify_all()
+        if action == "pause" and run.state == "running":
+            run.state = "pausing"
+            run.deadline = now + 60
+        elif action is None and run.state != "running":
+            # Sin consultas de la aplicación, la pausa caduca por sí sola.
+            run.deadline = now + 60
+        data = {
+            "state": run.state,
+            "block": run.block,
+            "blocks": run.blocks,
+            "passes": run.passes,
+        }
+    return web.json_response(data)
+
+
+class WaifuVideoControl:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"model": ("MODEL",), "token": ("STRING",)}}
+
+    RETURN_TYPES = ("MODEL",)
+    FUNCTION = "patch"
+    CATEGORY = "WAIFU"
+
+    def patch(self, model, token):
+        global _active
+        patched = model.clone()
+        with _gate:
+            if _active is None or _active.token != token:
+                _active = _Render(token)
+                _gate.notify_all()
+            patched.set_model_patch(_active.after_block, "double_block")
+        return (patched,)
+
+
+NODE_CLASS_MAPPINGS = {"WaifuVideoControl": WaifuVideoControl}

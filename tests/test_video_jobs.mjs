@@ -1,0 +1,194 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { initVideoJobs } from "../static/js/tabs/video_jobs.js";
+import { setCurrentLang } from "../static/js/i18n-core.js";
+import { state } from "../static/js/state.js";
+import { enqueueJobs } from "../static/js/api.js";
+
+function element() {
+  return {
+    children: [], dataset: {},
+    append(...children) { this.children.push(...children); },
+    insertBefore(child, before) {
+      child.remove?.();
+      this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, child);
+      child.remove = () => this.children.splice(this.children.indexOf(child), 1);
+    },
+    addEventListener(name, fn) { this[name] = fn; },
+    setAttribute(name, value) { this[name] = value; },
+    removeAttribute(name) { delete this[name]; },
+  };
+}
+
+function setup(t, fetch) {
+  const elements = new Map();
+  function get(id) {
+    if (!elements.has(id)) elements.set(id, element());
+    return elements.get(id);
+  }
+  const timers = new Set();
+  t.mock.method(globalThis, "setTimeout", (fn, ms) => {
+    const timer = { fn, ms };
+    timers.add(timer);
+    return timer;
+  });
+  t.mock.method(globalThis, "clearTimeout", timer => timers.delete(timer));
+  t.mock.method(globalThis, "fetch", fetch);
+  globalThis.document = { ...element(), getElementById: get, createElement: element };
+  globalThis.window = new EventTarget();
+  const video = get("panel-video");
+  video.classList = { contains: () => video.active };
+  state.videoViewer.items = [];
+  state.activeJobId = "otra-pestaña";
+  setCurrentLang("en");
+  const updates = [];
+  const refresh = initVideoJobs(jobs => updates.push(jobs));
+  const rows = get("video-jobs-list").children;
+  async function tick() {
+    assert.equal(timers.size, 1);
+    const [timer] = timers;
+    assert.equal(timer.ms, 2000);
+    timers.delete(timer);
+    await timer.fn();
+  }
+  return { refresh, rows, updates, timers, tick, video, get };
+}
+
+test("una pausa conserva el callback y no bloquea los trabajos siguientes", async t => {
+  const completed = [];
+  const statuses = [
+    ["first", "paused", false], ["second", "pausing", true], ["second", "paused", true],
+    ["second", "done", false], ["first", "done", false],
+  ];
+  const { timers } = setup(t, async path => {
+    const [id, status, is_active] = statuses.shift();
+    assert.equal(path, "/api/jobs/" + id);
+    return Response.json({ status, is_active, id });
+  });
+  await enqueueJobs(["first", "second"], {
+    manageCancel: false, statusFn() {}, progressFn() {},
+    onDone: job => completed.push(job.id),
+  });
+  for (let i = 0; i < 5; i++) {
+    const [timer] = timers;
+    assert.equal(timer.ms, 1000);
+    timers.delete(timer);
+    timer.fn();
+    await new Promise(resolve => setImmediate(resolve));
+    if (i < 3) assert.deepEqual(completed, []);
+  }
+  assert.deepEqual(completed, ["second", "first"]);
+  assert.equal(state.activeJobsCount, 0);
+  assert.equal(timers.size, 0);
+});
+
+test("los controles siguen al ID del servidor y reflejan la pausa real", async t => {
+  const queued = { job_id: "next", gen_id: 21, kind: "video", status: "queued", can_pause: true };
+  const active = {
+    job_id: "live/1", gen_id: 20, kind: "video", status: "running",
+    can_pause: true, is_active: true, progress: {},
+  };
+  const image = { job_id: "image", gen_id: 19, kind: "image", status: "queued" };
+  const posts = [];
+  let items = [queued, image, active];
+  const { refresh, rows, tick, video, timers, get } = setup(t, async (path, options) => {
+    if (options.method === "POST") {
+      posts.push(path);
+      if (path.endsWith("/pause")) {
+        Object.assign(active, { status: "pausing", can_pause: false, can_resume: true });
+      } else {
+        Object.assign(active, { status: "running", can_pause: true, can_resume: false });
+      }
+      return Response.json({ status: active.status });
+    }
+    assert.equal(path, "/api/jobs");
+    return Response.json({ items });
+  });
+  await refresh();
+  assert.equal(globalThis.fetch.mock.callCount(), 0);
+  video.active = true;
+  await refresh();
+  assert.equal(rows.length, 2);
+  const [info, toggle, , bar] = rows[0].children;
+  assert.equal(info.children[0].textContent, "#20 · Generating");
+  assert.equal(info.children[1].textContent, "Preparing video…");
+  assert.equal(bar.value, undefined);
+  assert.equal(toggle["aria-label"], "Pause #20");
+  active.progress = { step: 2, total: 5, percent: 40, block: 7, blocks: 40, node: 6 };
+  await tick();
+  assert.equal(rows[0].children[1], toggle);
+  assert.equal(bar.value, 40);
+  assert.match(info.children[1].textContent, /step 2\/5 · Block 7\/40 · 40% · Node 6/);
+  await toggle.click();
+  assert.equal(info.children[0].textContent, "#20 · Pausing...");
+  active.status = "paused";
+  Object.assign(queued, { status: "paused", can_resume: true, can_pause: false });
+  await tick();
+  assert.equal(toggle.textContent, "Resume");
+  assert.match(info.children[1].textContent, /GPU reserved/);
+  assert.equal(rows[1].children[0].children[1].textContent, "On hold");
+  setCurrentLang("es");
+  window.dispatchEvent(new Event("waifu:language-changed"));
+  assert.equal(toggle.textContent, "Reanudar");
+  await toggle.click();
+  assert.deepEqual(posts, ["/api/jobs/live%2F1/pause", "/api/jobs/live%2F1/resume"]);
+  document.hidden = true;
+  await tick();
+  assert.equal(timers.size, 0);
+  items = [image];
+  document.hidden = false;
+  await document.visibilitychange();
+  assert.equal(get("video-jobs").hidden, true);
+  assert.equal(timers.size, 0);
+});
+
+test("servidor anterior: cancelar solo vídeos, sin reactivar cancelados", async t => {
+  const calls = [];
+  const { refresh, rows, video, tick } = setup(t, async (path, options) => {
+    calls.push(path);
+    if (path === "/api/jobs") return Response.json({ items: [
+      { job_id: "first", gen_id: 1, status: "running" },
+      { job_id: "hold", gen_id: 2, status: "queued" },
+      { job_id: "image", gen_id: 3, status: "queued" },
+      { job_id: "gone", gen_id: 4, status: "queued" },
+    ] });
+    if (path === "/api/gallery/2") return Response.json({ kind: "video", status: "queued" });
+    if (path === "/api/gallery/3") return Response.json({ kind: "image" });
+    if (path === "/api/gallery/4") return Response.json({ kind: "video", status: "cancelled" });
+    if (path === "/api/jobs/first") return Response.json({ status: "running", progress: { percent: 17 } });
+    assert.equal(path, "/api/jobs/hold/cancel");
+    assert.equal(options.method, "POST");
+    return Response.json({ status: "cancelled" });
+  });
+  video.active = true;
+  state.videoViewer.items = [
+    { id: 1, kind: "video", params: { steps: 30 }, created_at: new Date(Date.now() - 65000).toISOString() },
+  ];
+  await refresh();
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].children[3].value, 17);
+  assert.match(rows[0].children[0].children[1].textContent, /Since submission 1:0\d/);
+  assert.equal(rows[1].children[1].hidden, true);
+  await rows[1].children[2].click();
+  await tick();
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].children[0].children[0].textContent, "#1 · Generating");
+  assert.deepEqual(calls.filter(path => path.startsWith("/api/gallery/")),
+    ["/api/gallery/2", "/api/gallery/3", "/api/gallery/4"]);
+  assert.ok(calls.includes("/api/jobs/hold/cancel"));
+});
+
+test("una respuesta tardía no restaura trabajos terminados", async t => {
+  let release;
+  const { video, refresh, rows, timers } = setup(t, () => new Promise(resolve => { release = resolve; }));
+  video.active = true;
+  const stale = refresh();
+  const old = release;
+  const current = refresh();
+  release(Response.json({ items: [] }));
+  await current;
+  old(Response.json({ items: [{ job_id: "stale", gen_id: 1, kind: "video", status: "queued" }] }));
+  await stale;
+  assert.equal(rows.length, 0);
+  assert.equal(timers.size, 0);
+});

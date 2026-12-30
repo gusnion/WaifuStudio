@@ -111,6 +111,65 @@ class JobQueueTests(unittest.TestCase):
         release.set()
         self.assertEqual(queue.wait(queued, 5), "done")
 
+    def test_reanudar_al_final_sin_duplicar_antes_de_arrancar(self):
+        seen = []
+        queue = self.make_queue(lambda job: seen.append(job["n"]))
+        first, second = [queue.submit({"n": n}) for n in range(2)]
+        self.assertTrue(queue.pause(first))
+        self.assertFalse(queue.pause(first))
+        self.assertEqual(queue.wait(first, 0), "paused")
+        self.assertTrue(queue.resume(first))
+        self.assertFalse(queue.resume(first))
+        self.assertEqual(list(queue.active_jobs()), [second, first])
+        queue.start()
+        queue.stop()
+        self.assertEqual(seen, [1, 0])
+        self.assertFalse(queue.pause(first))
+        self.assertFalse(queue.cancel(first))
+
+    def test_pausa_no_bloquea_la_fila_ni_el_cierre(self):
+        seen = []
+        queue = self.make_queue(lambda job: seen.append(job["n"]))
+        held, removed, ready = [queue.submit({"n": n}) for n in range(3)]
+        self.assertTrue(queue.pause(held))
+        self.assertTrue(queue.cancel(removed))
+        queue.start()
+        queue.stop()
+        self.assertEqual(seen, [2])
+        self.assertEqual(queue.status(ready), "done")
+        self.assertEqual(queue.active_jobs(), {held: "paused"})
+        self.assertTrue(queue.cancel(held))
+        self.assertFalse(queue.resume(held))
+        self.assertFalse(queue.cancel(held))
+        for jid in (held, removed):
+            self.assertEqual(queue.wait(jid, 0), "cancelled")
+
+    def test_cancelar_en_ejecucion_no_libera_el_worker_antes_de_tiempo(self):
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                started = threading.Event()
+                release = threading.Event()
+
+                def run_job(job):
+                    if job["n"] == 0:
+                        started.set()
+                        release.wait(5)
+                        if fail:
+                            raise ValueError("interrumpido")
+
+                queue = self.make_queue(run_job)
+                first, second = [queue.submit({"n": n}) for n in range(2)]
+                queue.start()
+                self.assertTrue(started.wait(5))
+                self.assertFalse(queue.pause(first))
+                self.assertFalse(queue.cancel(first))
+                self.assertTrue(queue.cancel(first, running=True))
+                self.assertEqual(queue.status(second), "queued")
+                release.set()
+                self.assertEqual(queue.wait(second, 5), "done")
+                self.assertEqual(queue.status(first), "cancelled")
+                self.assertIsNone(queue.result(first))
+
     def test_start_stop_idempotentes(self):
         queue = JobQueue(lambda job: None)
         self.addCleanup(queue.stop)

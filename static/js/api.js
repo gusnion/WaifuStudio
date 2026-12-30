@@ -145,6 +145,14 @@ async function pollJob(
           })
         );
       }
+      if (job.status === "paused" || job.status === "pausing") {
+        statusFn(job.status === "paused" ? "En pausa" : "Pausando...");
+        // Una pausa antes del inicio deja el worker libre para el siguiente trabajo.
+        if (job.status === "paused" && job.is_active === false && state.jobQueue.length) {
+          return "deferred";
+        }
+        continue;
+      }
       if (job.status === "queued" || job.status === "running") {
         if (progressFn) {
           progressFn(job.progress, jobId, job.status);
@@ -214,7 +222,7 @@ async function enqueueJobs(jobIds, options = {}) {
           );
 
           try {
-            await pollJob(
+            const outcome = await pollJob(
               item.jobId,
               item.statusFn,
               item.onDone,
@@ -222,6 +230,10 @@ async function enqueueJobs(jobIds, options = {}) {
               item.manageCancel,
               item.cancelButtonId
             );
+            if (outcome === "deferred") {
+              state.jobQueue.push(item);
+              continue;
+            }
           } catch (jobError) {
             console.error(`[enqueueJobs] Error durante el polling del trabajo ${item.jobId}:`, jobError);
             if (item.statusFn) {

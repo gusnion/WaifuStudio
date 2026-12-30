@@ -238,6 +238,26 @@ const ATTRIBUTE_PATTERNS = {
   ],
 };
 
+const VIDEO_QUEUE_EN = {
+  "Cola de vídeo": "Video queue",
+  "Última consulta": "Last checked",
+  "Desde el envío": "Since submission",
+  "Pasos recibidos": "Steps reported",
+  "En pausa": "Paused",
+  "Pausando...": "Pausing...",
+  "Pausar": "Pause",
+  "Reanudar": "Resume",
+  "Preparando vídeo…": "Preparing video…",
+  "En espera": "On hold",
+  "GPU reservada": "GPU reserved",
+  "Bloque": "Block",
+  "Nodo": "Node",
+  "No se pudo actualizar la cola": "Could not refresh the queue",
+  "Generando": "Generating",
+  "En cola": "Queued",
+  "Sin resultado": "No result",
+};
+
 let currentLang = DEFAULT_LANG;
 
 function normalizeLang(value) {
@@ -255,6 +275,7 @@ function lookup(text, lang) {
       if (typeof value === "string" && value.trim()) return value;
     }
   }
+  if (lang === "en" && Object.hasOwn(VIDEO_QUEUE_EN, key)) return VIDEO_QUEUE_EN[key];
   return null;
 }
 
