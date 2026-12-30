@@ -14,11 +14,60 @@ export function videoJobLabel(status) {
   }[status] || "Sin resultado");
 }
 
+function generationTime(job, compact = false) {
+  const value = job.elapsed_seconds;
+  if (!Number.isFinite(value) || value < 0) return "";
+  const seconds = Math.floor(value);
+  const clock = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return compact ? clock : `${tr("Tiempo de generación")} ${clock}`;
+}
+
+function progressPercent(p) {
+  const value = p.percent ?? (p.step != null && p.total > 0 ? 100 * p.step / p.total : null);
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, Math.round(value))) : null;
+}
+
+// Conservar los nodos entre sondeos para no reiniciar la barra ni perder el foco.
+export function renderGenerationProgress(host, job, compact = false) {
+  if (host.children.length !== 4) {
+    host.replaceChildren();
+    for (const tag of ["strong", "progress", "span", "span"]) {
+      host.appendChild(document.createElement(tag));
+    }
+  }
+  host.classList.add("generation-progress");
+  host.classList.toggle("is-compact", compact);
+  const [label, bar, detail, time] = host.children;
+  const { status, gen_id } = job;
+  const p = job.progress || {};
+  const active = job.is_active ?? (status === "running" || status === "pausing");
+  const percent = active ? progressPercent(p) : 0;
+  const title = `#${gen_id} · ${videoJobLabel(status)}`;
+  if (label.textContent !== title) label.textContent = title;
+  bar.max = 100;
+  bar.setAttribute("aria-label", title);
+  if (percent == null && status !== "paused") bar.removeAttribute("value");
+  else bar.value = percent ?? 0;
+  const parts = [], blocks = [];
+  if (active) {
+    if (p.step != null && p.total) parts.push(tr(`paso ${p.step}/${p.total}`));
+    if (percent != null) parts.push(`${percent}%`);
+    if (!compact && p.passes > 0) blocks.push(`${tr("Pasada")} ${p.passes}`);
+    if ((!compact || !parts.length) && p.block != null && p.blocks) {
+      blocks.push(`${tr("Bloque")} ${p.block}/${p.blocks}`);
+    }
+  }
+  detail.textContent = [parts.join(" · "), blocks.join(" · ")].filter(Boolean).join("\n");
+  detail.hidden = !detail.textContent;
+  time.textContent = active ? generationTime(job, compact) : "";
+  time.hidden = !time.textContent;
+}
+
 function updateRow(row, job, busy) {
   const { status, gen_id } = job;
   const p = job.progress || {};
   const active = job.is_active ?? status === "running";
-  const percent = p.percent == null ? null : Math.max(0, Math.min(100, Math.round(p.percent)));
+  const percent = progressPercent(p);
   const detail = [];
   if (status === "paused") detail.push(tr(active ? "GPU reservada" : "En espera"));
   if (active) {
@@ -30,11 +79,8 @@ function updateRow(row, job, busy) {
     if (!detail.length && status === "running") detail.push(tr("Preparando vídeo…"));
     if (p.node != null) detail.push(`${tr("Nodo")} ${p.node}`);
   }
-  const seconds = Math.floor((Date.now() - Date.parse(job.created_at)) / 1000);
-  if (Number.isFinite(seconds) && seconds >= 0) {
-    const elapsed = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-    detail.push(`${tr("Desde el envío")} ${elapsed}`);
-  }
+  const elapsed = active && generationTime(job);
+  if (elapsed) detail.push(elapsed);
   row.item.dataset.status = status;
   const title = `#${gen_id} · ${videoJobLabel(status)}`;
   if (row.title.textContent !== title) row.title.textContent = title;
@@ -98,7 +144,7 @@ export function initVideoJobs(onChange) {
     if (!info) {
       if (!item?.kind && !job.kind) item = await api(`/api/gallery/${encodeURIComponent(gen)}`, { timeoutMs, signal });
       if (signal.aborted) return null;
-      info = { kind: job.kind || item?.kind, steps: item?.params?.steps, created_at: item?.created_at };
+      info = { kind: job.kind || item?.kind, steps: item?.params?.steps };
       if (item || info.kind !== "video") metadata.set(id, info);
     }
     if (!job.kind && item?.status === "cancelled") cancelled.add(id);
@@ -107,7 +153,9 @@ export function initVideoJobs(onChange) {
     job = { ...info, ...job };
     if (job.progress || job.status !== "running") return job;
     const detail = await api(jobPath(id), { timeoutMs, signal });
-    return detail.status === "running" ? { ...job, progress: detail.progress } : null;
+    return detail.status === "running" ? {
+      ...job, progress: detail.progress, elapsed_seconds: detail.elapsed_seconds ?? job.elapsed_seconds,
+    } : null;
   }
 
   function render() {

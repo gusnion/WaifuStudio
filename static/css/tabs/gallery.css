@@ -375,6 +375,41 @@
   user-select: none;
 }
 
+.generation-progress {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  box-sizing: border-box;
+  padding: 0.8rem;
+  width: 100%;
+  text-align: center;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.generation-progress strong { color: var(--text); }
+.generation-progress span { white-space: pre-line; }
+.generation-progress progress {
+  width: min(100%, 16rem);
+  height: 0.48rem;
+  border: 0;
+  border-radius: 1rem;
+  overflow: hidden;
+  accent-color: var(--accent);
+}
+.generation-progress progress::-webkit-progress-bar { background: var(--border); }
+.generation-progress progress::-webkit-progress-value { background: var(--accent); }
+.generation-progress.is-compact {
+  min-height: 6.5rem;
+  padding: 0.4rem;
+  gap: 0.3rem;
+  font-size: 0.68rem;
+}
+.gallery-card-media .generation-progress { padding-block: 1.65rem 0.5rem; }
+
 .queue-spinner {
   display: inline-block;
   width: 22px;

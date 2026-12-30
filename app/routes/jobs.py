@@ -68,9 +68,13 @@ def _summary(job_id: str, job: dict, status: str) -> dict:
         status = "error"
     active = status == "running"
     progress = _progress(job, record)
+    elapsed = None
     can_pause = kind == "video" and status == "queued"
     if kind == "video" and active:
         engine = record.get("engine")
+        seconds = getattr(engine, "video_elapsed_seconds", None)
+        if isinstance(seconds, (float, int)) and seconds >= 0:
+            elapsed = int(seconds)
         video = getattr(engine, "video_state", None) or {}
         if video.get("state") in ("running", "pausing", "paused"):
             status = video["state"]
@@ -84,6 +88,7 @@ def _summary(job_id: str, job: dict, status: str) -> dict:
         "kind": kind,
         "status": status,
         "progress": progress,
+        "elapsed_seconds": elapsed,
         "is_active": active,
         "can_pause": can_pause,
         "can_resume": kind == "video" and status in ("pausing", "paused"),
@@ -91,8 +96,8 @@ def _summary(job_id: str, job: dict, status: str) -> dict:
     }
 
 
-@router.get("/api/jobs")
-def api_jobs_list(request: Request) -> Any:
+def active_job_summaries(request: Request) -> list[dict]:
+    """Una instantánea en memoria para la cola y la galería, sin consultar el motor."""
     queue = request.app.state.queue
     jobs = request.app.state.jobs
     if hasattr(queue, "active_jobs"):
@@ -105,13 +110,21 @@ def api_jobs_list(request: Request) -> Any:
             except EngineError:
                 continue
     items = []
-    counts = {"queued": 0, "running": 0, "pausing": 0, "paused": 0}
+    active_states = ("queued", "running", "pausing", "paused")
     for jid, status in statuses.items():
-        if jid in jobs and status in counts:
+        if jid in jobs and status in active_states:
             item = _summary(jid, jobs[jid], status)
-            if item["status"] in counts:
+            if item["status"] in active_states:
                 items.append(item)
-                counts[item["status"]] += 1
+    return items
+
+
+@router.get("/api/jobs")
+def api_jobs_list(request: Request) -> Any:
+    items = active_job_summaries(request)
+    counts = {"queued": 0, "running": 0, "pausing": 0, "paused": 0}
+    for item in items:
+        counts[item["status"]] += 1
     return {"items": items, **counts}
 
 

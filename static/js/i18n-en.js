@@ -33,7 +33,7 @@ export const EN = {
   "pasos": "steps",
   "Cola de vídeo": "Video queue",
   "Última consulta": "Last checked",
-  "Desde el envío": "Since submission",
+  "Tiempo de generación": "Generation time",
   "Pasos recibidos": "Steps reported",
   "En pausa": "Paused",
   "Pausando...": "Pausing...",

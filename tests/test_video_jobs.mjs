@@ -142,6 +142,36 @@ test("los controles siguen al ID del servidor y reflejan la pausa real", async t
   assert.equal(timers.size, 0);
 });
 
+test("el reloj depende del tiempo activo del motor, sin sumar la cola ni la pausa", async t => {
+  const job = {
+    job_id: "later", gen_id: 10, kind: "video", status: "queued", is_active: false,
+    created_at: new Date(Date.now() - 7200000).toISOString(), elapsed_seconds: null, progress: {},
+  };
+  const { refresh, rows, video, tick } = setup(t, async () => Response.json({ items: [job] }));
+  video.active = true;
+  await refresh();
+  const detail = () => rows[0].children[0].children[1].textContent;
+  assert.doesNotMatch(detail(), /Generation time|120:|Since submission/);
+  Object.assign(job, { status: "running", is_active: true });
+  await tick();
+  assert.equal(detail(), "Preparing video…");
+  job.elapsed_seconds = 0;
+  await tick();
+  assert.match(detail(), /Generation time 0:00/);
+  Object.assign(job, { status: "paused", elapsed_seconds: 540, progress: { step: 6, total: 12 } });
+  await tick();
+  assert.match(detail(), /50% · Generation time 9:00/);
+  await refresh();
+  assert.match(detail(), /Generation time 9:00/);
+  job.status = "running";
+  job.elapsed_seconds = 543;
+  await tick();
+  assert.match(detail(), /Generation time 9:03/);
+  setCurrentLang("es");
+  window.dispatchEvent(new Event("waifu:language-changed"));
+  assert.match(detail(), /Tiempo de generación 9:03/);
+});
+
 test("servidor anterior: cancelar solo vídeos, sin reactivar cancelados", async t => {
   const calls = [];
   const { refresh, rows, video, tick } = setup(t, async (path, options) => {
@@ -167,7 +197,7 @@ test("servidor anterior: cancelar solo vídeos, sin reactivar cancelados", async
   await refresh();
   assert.equal(rows.length, 2);
   assert.equal(rows[0].children[3].value, 17);
-  assert.match(rows[0].children[0].children[1].textContent, /Since submission 1:0\d/);
+  assert.doesNotMatch(rows[0].children[0].children[1].textContent, /Since submission|Generation time/);
   assert.equal(rows[1].children[1].hidden, true);
   await rows[1].children[2].click();
   await tick();

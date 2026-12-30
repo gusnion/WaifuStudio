@@ -1686,6 +1686,23 @@ class RunVideoTests(VideoTestCase):
         self.assertEqual(graph["9"]["inputs"]["width"], 768)
         self.assertEqual(graph["9"]["inputs"]["height"], 432)
 
+    def test_medicion_solo_en_el_motor_de_video_del_servidor(self):
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                engine = self.factory(FakeVideoTransport(self.config))()
+                engine.enable_video_control = Mock(return_value=None)
+                engine.wait = Mock(wraps=engine.wait)
+                job = self.make_job()
+                run_video_generation(
+                    job, config=self.config, store=self.store, engine_factory=lambda: engine,
+                    enable_control=enabled,
+                )
+                self.assertIsNone(job["error"])
+                if enabled:
+                    engine.wait.assert_called_once_with("p1", track_video=True)
+                else:
+                    engine.wait.assert_called_once_with("p1")
+
     def test_controles_i2v_con_y_sin_optimizacion(self):
         for optimize in (True, False):
             with self.subTest(optimize=optimize):

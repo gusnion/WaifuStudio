@@ -1488,7 +1488,7 @@ def run_video_generation(
                         engine.cancel_prompt(prompt_id)
                         raise JobCancelledError("Generación cancelada")
                 tracker.prompt_id = prompt_id
-            history = engine.wait(prompt_id)
+            history = engine.wait(prompt_id, track_video=True) if enable_control else engine.wait(prompt_id)
             if record is not None and record.get("status") == "cancelled":
                 raise JobCancelledError("Generación cancelada")
             return history

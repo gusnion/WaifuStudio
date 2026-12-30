@@ -2,7 +2,11 @@
 import { api } from "../api.js";
 import { $ } from "../dom.js";
 
-export function createGalleryReader(panelId, reload) {
+export function isGalleryPending(item) {
+  return ["queued", "running", "pausing", "paused"].includes(item.status);
+}
+
+export function createGalleryReader(panelId, reload, onUnchanged) {
   let latest = 0;
   let timer;
   let pending = false;
@@ -27,14 +31,17 @@ export function createGalleryReader(panelId, reload) {
       const data = await api(url, { timeoutMs: 15000 });
       if (request !== latest) return null;
       const items = data.items || [];
-      pending = items.some(({ status }) => status === "queued" || status === "running");
+      pending = items.some(isGalleryPending);
       // No volver a cargar miniaturas ni interrumpir la reproducción si nada cambió.
       const page = JSON.stringify([
         url,
         data.count,
         items.map(({ id, status, urls }) => [id, status, urls]),
       ]);
-      if (background && page === lastPage) return null;
+      if (background && page === lastPage) {
+        onUnchanged?.(items);
+        return null;
+      }
       lastPage = page;
       return data;
     } catch (error) {

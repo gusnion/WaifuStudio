@@ -25,9 +25,9 @@ import {
   getThumbsCapacity,
 } from "../dom.js";
 import { postJson, enqueueJobs } from "../api.js";
-import { initVideoJobs, videoJobLabel } from "./video_jobs.js";
+import { initVideoJobs, renderGenerationProgress, videoJobLabel } from "./video_jobs.js";
 import { t, translateText } from "../i18n.js";
-import { createGalleryReader } from "./gallery_refresh.js";
+import { createGalleryReader, isGalleryPending } from "./gallery_refresh.js";
 import {
   initWanGuidance, setWanGuidance, updateWanGuidance, restoreWanMask, wanRenderControls,
 } from "../components/wan_guidance.js";
@@ -46,7 +46,8 @@ import {
 
 let v2vPreviewObjectUrl = null;
 let refreshVideoJobs;
-let videoStatuses = new Map();
+let videoJobs = new Map();
+const pendingThumbs = new Map();
 const videoPreviewObjectUrls = new Map();
 
 function clearVideoInputPreview(wrapId) {
@@ -103,6 +104,23 @@ function videoEngineLabel(item) {
   return `${engine}/${mode}`;
 }
 
+function videoJob(item) {
+  return item.live_job || videoJobs.get(item.id) || { gen_id: item.id, status: item.status };
+}
+
+function updateVideoProgress(items) {
+  for (const item of items) {
+    const thumb = pendingThumbs.get(item.id);
+    if (!thumb) continue;
+    thumb.item.live_job = item.live_job;
+    const job = videoJob(item);
+    renderGenerationProgress(thumb.host, job, true);
+    if (item.id === state.videoViewer.selectedId) {
+      renderGenerationProgress($("video-preview-empty"), job);
+    }
+  }
+}
+
 function updateVideoPreview() {
   const item = selectedVideoView();
   const url = videoViewUrl(item);
@@ -121,9 +139,14 @@ function updateVideoPreview() {
     video.removeAttribute("src");
     video.classList.add("hidden");
     empty.classList.remove("hidden");
-    empty.textContent = !item ? "Sin videos"
-      : item.status === "error" ? "Sin resultado (error)"
-      : videoJobLabel(videoStatuses.get(item.id) || item.status);
+    if (item && isGalleryPending(item)) {
+      renderGenerationProgress(empty, videoJob(item));
+    } else {
+      empty.classList.remove("generation-progress");
+      empty.textContent = !item ? "Sin videos"
+        : item.status === "error" ? "Sin resultado (error)"
+        : videoJobLabel(item.status);
+    }
   }
   const info = $("video-preview-info");
   info.textContent = item
@@ -134,6 +157,7 @@ function updateVideoPreview() {
 }
 
 function renderVideoThumbs() {
+  pendingThumbs.clear();
   const container = $("video-thumbs");
   container.replaceChildren();
   const viewer = state.videoViewer;
@@ -147,7 +171,7 @@ function renderVideoThumbs() {
   }
   for (const item of items) {
     const selected = item.id === viewer.selectedId;
-    const status = videoStatuses.get(item.id) || item.status;
+    const status = item.status;
     const button = document.createElement("button");
     button.type = "button";
     button.className = "video-thumb";
@@ -172,15 +196,11 @@ function renderVideoThumbs() {
         { once: true }
       );
       button.appendChild(thumb);
-    } else if (["queued", "running", "pausing", "paused"].includes(status)) {
+    } else if (isGalleryPending(item)) {
       const pending = document.createElement("span");
-      pending.className = `thumb-pending is-${status}`;
-      const spinner = document.createElement("span");
-      spinner.className = "queue-spinner";
-      const label = document.createElement("span");
-      label.textContent = videoJobLabel(status);
-      if (status !== "paused") pending.appendChild(spinner);
-      pending.appendChild(label);
+      pending.className = "thumb-pending";
+      pendingThumbs.set(item.id, { item, host: pending });
+      renderGenerationProgress(pending, videoJob(item), true);
       button.appendChild(pending);
     } else {
       const missing = document.createElement("span");
@@ -206,8 +226,8 @@ function renderVideoViewer() {
   $("video-next-page").disabled = viewer.page >= viewer.total;
 }
 
-const readVideoPage = createGalleryReader("panel-video", () =>
-  loadVideoViewer({ background: true })
+const readVideoPage = createGalleryReader(
+  "panel-video", () => loadVideoViewer({ background: true }), updateVideoProgress
 );
 
 async function loadVideoViewer({ selectNewest = false, background = false } = {}) {
@@ -1182,13 +1202,13 @@ function sendSelectedVideoToTimeline() {
 function initVideoTab() {
   initWanGuidance();
   refreshVideoJobs = initVideoJobs(jobs => {
-    const before = videoStatuses;
-    videoStatuses = new Map(jobs.map(job => [job.gen_id, job.status]));
+    const before = videoJobs;
+    videoJobs = new Map(jobs.map(job => [job.gen_id, job]));
     const items = state.videoViewer.items;
-    if (items.some(({ id }) => before.has(id) && !videoStatuses.has(id))) {
+    if (items.some(({ id }) => before.has(id) && !videoJobs.has(id))) {
       loadVideoViewer({ background: true });
     }
-    if (items.some(({ id }) => before.get(id) !== videoStatuses.get(id))) renderVideoViewer();
+    updateVideoProgress(items.filter(item => !item.live_job));
   });
   on("video-prev-page", "click", () => {
     state.videoViewer.page -= 1;

@@ -15,7 +15,8 @@ import {
   downloadUrlFor,
 } from "../dom.js";
 import { api, postJson } from "../api.js";
-import { createGalleryReader } from "./gallery_refresh.js";
+import { createGalleryReader, isGalleryPending } from "./gallery_refresh.js";
+import { renderGenerationProgress } from "./video_jobs.js";
 import { openLightbox } from "../components/lightbox.js";
 import { switchTab } from "../navigation.js";
 import {
@@ -41,9 +42,32 @@ import {
 import { reuseGeneration } from "./image.js";
 
 let galleryModalItem = null;
-const readGalleryPage = createGalleryReader("panel-gallery", () =>
-  loadGalleryTab(state.galleryTab.page, { background: true })
+let galleryModalProgress = null;
+const pendingCards = new Map();
+const readGalleryPage = createGalleryReader(
+  "panel-gallery",
+  () => loadGalleryTab(state.galleryTab.page, { background: true }),
+  updateGalleryProgress
 );
+
+function galleryJob(item) {
+  return item.live_job || { gen_id: item.id, status: item.status };
+}
+
+function updateGalleryProgress(items) {
+  for (const item of items) {
+    const card = pendingCards.get(item.id);
+    if (card) {
+      // El clic de la tarjeta abre el visor con la última lectura.
+      card.item.live_job = item.live_job;
+      renderGenerationProgress(card.host, galleryJob(item));
+    }
+    if (galleryModalProgress && galleryModalItem.id === item.id) {
+      if (card) renderGenerationProgress(galleryModalProgress, galleryJob(item));
+      else openGalleryModal(item);
+    }
+  }
+}
 
 function galleryKindLabel(kind) {
   if (kind === "image") {
@@ -89,6 +113,7 @@ function renderGalleryTab() {
   const grid = $("gallery-grid");
   const empty = $("gallery-empty");
   const gallery = state.galleryTab;
+  pendingCards.clear();
   grid.replaceChildren();
   grid.scrollTop = 0;
   if (!gallery.items.length) {
@@ -146,16 +171,10 @@ function renderGalleryTab() {
         img.replaceWith(ph);
       });
       media.appendChild(img);
-    } else if (item.status === "queued" || item.status === "running") {
+    } else if (isGalleryPending(item)) {
       const placeholder = document.createElement("span");
-      placeholder.className = "gallery-pending-placeholder is-" + item.status;
-      const spinner = document.createElement("span");
-      spinner.className = "queue-spinner";
-      const txt = document.createElement("span");
-      txt.className = "queue-placeholder-text";
-      txt.textContent = item.status === "running" ? "Generando" : "En cola";
-      placeholder.appendChild(spinner);
-      placeholder.appendChild(txt);
+      placeholder.className = "gallery-pending-placeholder";
+      pendingCards.set(item.id, { host: placeholder, item });
       media.appendChild(placeholder);
     } else {
       const missing = document.createElement("span");
@@ -175,7 +194,7 @@ function renderGalleryTab() {
       text.textContent = preview;
       card.appendChild(text);
     }
-    if (item.status !== "done") {
+    if (item.status !== "done" && !pendingCards.has(item.id)) {
       const status = document.createElement("span");
       status.className = "gallery-card-status";
       if (item.status === "error" || item.status === "cancelled") {
@@ -187,6 +206,7 @@ function renderGalleryTab() {
     card.addEventListener("click", () => openGalleryModal(item));
     grid.appendChild(card);
   }
+  updateGalleryProgress(gallery.items);
   $("gallery-info").textContent = `página ${gallery.page} de ${gallery.total}`;
   $("gallery-prev").disabled = gallery.page <= 1;
   $("gallery-next").disabled = gallery.page >= gallery.total;
@@ -295,6 +315,11 @@ function openGalleryModal(item) {
     img.src = url;
     img.alt = item.prompt || `Generación #${item.id}`;
     media.appendChild(img);
+  } else if (isGalleryPending(item)) {
+    galleryModalProgress = document.createElement("span");
+    galleryModalProgress.className = "gallery-pending-placeholder";
+    renderGenerationProgress(galleryModalProgress, galleryJob(item));
+    media.appendChild(galleryModalProgress);
   } else {
     const missing = document.createElement("p");
     missing.className = "empty";
@@ -332,6 +357,7 @@ function closeGalleryModal() {
     media.replaceChildren();
   }
   galleryModalItem = null;
+  galleryModalProgress = null;
   modal.classList.add("hidden");
 }
 
@@ -603,6 +629,7 @@ function initGalleryTab() {
       openLightbox(target.getAttribute("src"), target.alt || "Galería");
     }
   });
+  window.addEventListener("waifu:language-changed", () => updateGalleryProgress(state.galleryTab.items));
   window.addEventListener("waifu:queue-updated", (event) => {
     if (event.detail?.status && $("panel-gallery")?.classList.contains("active")) {
       loadGalleryTab(state.galleryTab.page, { background: true }).catch(() => {});

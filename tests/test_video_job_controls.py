@@ -97,6 +97,24 @@ class VideoJobControlsTests(ServerVideoTestCase):
         self.engine.cancel_prompt.assert_not_called()
         self.engine.interrupt.assert_not_called()
 
+    def test_tiempo_y_progreso_coinciden_en_cola_detalle_y_galeria(self):
+        jid = self.start_video()
+        pending = self.submit()
+        self.assertIsNone(self.detail(jid)["elapsed_seconds"])
+        self.engine.video_elapsed_seconds = 0.0
+        self.assertEqual(self.detail(jid)["elapsed_seconds"], 0)
+        self.engine.video_elapsed_seconds = 545.7
+        self.engine.video_state["state"] = "paused"
+        jobs = self.client.get("/api/jobs").json()["items"]
+        gallery = self.client.get("/api/gallery?kind=video").json()["items"]
+        live = {item["live_job"]["job_id"]: item["live_job"] for item in gallery}
+        self.assertEqual(live, {item["job_id"]: item for item in jobs})
+        self.assertEqual(live[jid]["status"], "paused")
+        self.assertEqual(live[jid]["elapsed_seconds"], 545)
+        self.assertEqual(live[jid]["elapsed_seconds"], self.detail(jid)["elapsed_seconds"])
+        self.assertEqual(live[jid]["progress"]["percent"], 25.0)
+        self.assertIsNone(live[pending]["elapsed_seconds"])
+
     def test_pausa_solicitada_confirmada_y_reanudada(self):
         jid = self.start_video()
         pending = self.submit()

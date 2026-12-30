@@ -14,6 +14,8 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 
+from app.routes.jobs import active_job_summaries
+
 MEDIA_URL = "/media/{gen_id}/{name}"
 MEDIA_TYPES = {
     ".png": "image/png",
@@ -61,9 +63,13 @@ async def api_gallery(
     limit = max(1, min(int(limit), 24))
     offset = max(0, int(offset))
     rows, total = st.page(limit=limit, offset=offset, order="desc", kind=kind, q=q)
+    pending = {row["id"] for row in rows if row["status"] in ("queued", "running", "paused", "pausing")}
+    live = {job["gen_id"]: job for job in active_job_summaries(request)} if pending else {}
     items = []
     for row in rows:
         item = dict(row)
+        if row["id"] in pending and row["id"] in live:
+            item["live_job"] = live[row["id"]]
         item["urls"] = [
             MEDIA_URL.format(gen_id=row["id"], name=name)
             for name in (row.get("outputs") or [])
