@@ -25,6 +25,38 @@ class JobQueueTests(unittest.TestCase):
         for job_id in ids:
             self.assertRegex(job_id, r"^[0-9a-f]{32}$")
 
+    def test_cierre_espera_trabajos_en_cola_y_retenidos(self):
+        queue = self.make_queue(lambda job: None)
+        self.assertTrue(queue.is_idle())
+        jid = queue.submit({})
+        self.assertFalse(queue.is_idle())
+        self.assertTrue(queue.pause(jid))
+        self.assertFalse(queue.is_idle())
+        self.assertTrue(queue.cancel(jid))
+        self.assertTrue(queue.is_idle())
+
+    def test_cierre_espera_la_salida_del_worker_cancelado(self):
+        started = threading.Event()
+        release = threading.Event()
+
+        def run(job):
+            started.set()
+            release.wait(5)
+
+        queue = self.make_queue(run)
+        jid = queue.submit({})
+        queue.start()
+        try:
+            self.assertTrue(started.wait(5))
+            self.assertFalse(queue.is_idle())
+            self.assertTrue(queue.cancel(jid, running=True))
+            self.assertEqual(queue.active_jobs(), {})
+            self.assertFalse(queue.is_idle())
+        finally:
+            release.set()
+            queue.stop()
+        self.assertTrue(queue.is_idle())
+
     def test_ejecuta_en_serie_en_orden_de_submit(self):
         events = []
 

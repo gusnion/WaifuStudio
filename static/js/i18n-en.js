@@ -1,5 +1,12 @@
 // Textos nuevos que aún no figuran en el catálogo generado de i18n-data.js.
 export const EN = {
+  "Cerrar WaifuStudio": "Shut down WaifuStudio",
+  "¿Cerrar WaifuStudio? Se detendrán el motor y el asistente locales. Guarda tus cambios antes de continuar. Los servicios en la nube seguirán activos.": "Shut down WaifuStudio? This stops the local engine and assistant. Save your changes before continuing. Cloud services will keep running.",
+  "Solicitando el cierre…": "Requesting shutdown…",
+  "Cierre aceptado. Ya puedes cerrar esta pestaña.": "Shutdown accepted. You can close this tab now.",
+  "WaifuStudio está ocupado. Termina o cancela los trabajos, incluidos los que están en pausa, y espera a que finalicen las descargas y otras operaciones.": "WaifuStudio is busy. Finish or cancel jobs, including paused ones, and wait for downloads and other operations to finish.",
+  "Solo puedes cerrar WaifuStudio desde este equipo con acceso local.": "You can only shut down WaifuStudio from the local computer.",
+  "No se pudo confirmar el cierre. Comprueba si WaifuStudio sigue activo.": "Couldn’t confirm shutdown. Check whether WaifuStudio is still running.",
   "Pintar zona de movimiento": "Paint motion area",
   "Máscara de movimiento": "Motion mask",
   "Quitar máscara": "Clear mask",

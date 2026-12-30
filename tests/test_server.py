@@ -208,6 +208,47 @@ class ServerTestCase(unittest.TestCase):
         return path
 
 
+class ShutdownGuardTests(ServerTestCase):
+    def test_cuenta_escrituras_y_las_bloquea_durante_el_cierre(self):
+        client = self.make_client()
+        state = client.app.state
+        self.assertIsNone(state.shutdown_server)
+        self.assertFalse(state.shutting_down)
+        self.assertEqual(state.active_writes, 0)
+        writes = ["POST", "PUT", "PATCH", "DELETE"]
+        reads = ["GET", "HEAD", "OPTIONS"]
+
+        @client.app.api_route("/probe", methods=writes + reads)
+        async def probe():
+            return {"writes": state.active_writes}
+
+        for method in writes:
+            with self.subTest(method=method):
+                self.assertEqual(client.request(method, "/probe").json(), {"writes": 1})
+                self.assertEqual(state.active_writes, 0)
+        state.shutting_down = True
+        for method in writes:
+            self.assertEqual(client.request(method, "/probe").status_code, 503)
+        self.assertEqual(client.put("/api/shutdown").status_code, 503)
+        for method in reads:
+            response = client.request(method, "/probe")
+            self.assertEqual(response.status_code, 200)
+            if method != "HEAD":
+                self.assertEqual(response.json(), {"writes": 0})
+        self.assertEqual(state.active_writes, 0)
+
+    def test_no_queda_escritura_activa_tras_excepcion(self):
+        client = self.make_client()
+
+        @client.app.post("/probe")
+        async def probe():
+            raise RuntimeError("fallo simulado")
+
+        with self.assertRaisesRegex(RuntimeError, "fallo simulado"):
+            client.post("/probe")
+        self.assertEqual(client.app.state.active_writes, 0)
+
+
 class ReadRoutesTests(ServerTestCase):
     def test_models(self):
         response = self.make_client().get("/api/models")
@@ -2113,16 +2154,35 @@ class ManagerLlmTests(ServerTestCase):
 
     def test_main_pasa_el_llm_gestionado(self):
         sentinel = lambda system, user: "ok"  # noqa: E731
-        with mock.patch.object(
-            server_module, "_manager_llm", return_value=sentinel
-        ) as builder, mock.patch.object(
-            server_module, "create_app", return_value=object()
-        ) as create, mock.patch("uvicorn.run") as run:
-            server_module.main()
-        builder.assert_called_once_with()
-        create.assert_called_once_with(llm=sentinel)
-        run.assert_called_once()
-        self.assertEqual(run.call_args.kwargs["host"], server_module.APP_HOST)
+        for platform in ("win32", "linux", "darwin"):
+            with (
+                self.subTest(platform=platform),
+                mock.patch.object(server_module, "_manager_llm", return_value=sentinel) as builder,
+                mock.patch.object(server_module, "create_app") as create,
+                mock.patch("uvicorn.Config") as config,
+                mock.patch("uvicorn.Server") as server,
+                mock.patch.object(server_module.sys, "platform", platform),
+                mock.patch.dict(os.environ, {"WAIFU_APP_PORT": "9876"}),
+            ):
+                state = create.return_value.state
+                state.shutdown_server = None
+                server.return_value.should_exit = False
+                server.return_value.started = True
+                self.assertEqual(server_module.main(), 0)
+                builder.assert_called_once_with()
+                create.assert_called_once_with(llm=sentinel)
+                config.assert_called_once_with(
+                    create.return_value, host=server_module.APP_HOST, port=9876,
+                    log_level="info", proxy_headers=False,
+                )
+                server.assert_called_once_with(config.return_value)
+                server.return_value.run.assert_called_once_with()
+                self.assertFalse(server.return_value.should_exit)
+                if platform == "win32":
+                    state.shutdown_server()
+                    self.assertTrue(server.return_value.should_exit)
+                else:
+                    self.assertIsNone(state.shutdown_server)
 
 
 class PromptGeneralUiStaticTests(ServerTestCase):

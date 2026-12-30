@@ -30,6 +30,7 @@ class JobQueue:
         self._condition = threading.Condition()
         self._records: dict[str, dict[str, Any]] = {}
         self._thread: threading.Thread | None = None
+        self._worker_busy = False
 
     def submit(self, job: dict) -> str:
         """Encola ``job`` y devuelve su id ``uuid4().hex``; el worker va en orden."""
@@ -44,6 +45,13 @@ class JobQueue:
         """Estado del trabajo. EngineError si no existe."""
         with self._condition:
             return self._record(job_id)["status"]
+
+    def is_idle(self) -> bool:
+        """También espera a los trabajos retenidos y al cierre de uno cancelado."""
+        with self._condition:
+            return not self._worker_busy and all(
+                rec["status"] in _FINISHED for rec in self._records.values()
+            )
 
     def active_jobs(self) -> dict[str, str]:
         """Instantánea en orden de ejecución, seguida de los trabajos retenidos."""
@@ -148,6 +156,7 @@ class JobQueue:
                     return
                 record = self._record(job_id)
                 record["status"] = "running"
+                self._worker_busy = True
                 job = record["job"]
                 self._condition.notify_all()
             error = None
@@ -156,6 +165,7 @@ class JobQueue:
             except BaseException as exc:
                 error = exc
             with self._condition:
+                self._worker_busy = False
                 if record["status"] == "running":
                     record["status"] = "error" if error is not None else "done"
                     record["error"] = error

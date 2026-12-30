@@ -87,6 +87,14 @@
               <button type="button" class="lang-option" data-lang="ru" data-i18n-ignore>Русский (RU)</button>
             </div>
           </div>
+          {% if can_shutdown %}
+          <div class="topbar-menu-divider"></div>
+          <button id="btn-shutdown" class="topbar-menu-item danger" type="button" role="menuitem">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 2v10M6 5.5a9 9 0 1 0 12 0"/></svg>
+            <span>Cerrar WaifuStudio</span>
+          </button>
+          <div id="shutdown-status" class="topbar-menu-status" role="status" aria-live="polite"></div>
+          {% endif %}
         </div>
       </div>
     </div>

@@ -189,12 +189,26 @@ def create_app(
     app.state.jobs = {}
     app.state.characters = chars
     app.state.vision = vision_service
+    app.state.shutdown_server = None
+    app.state.shutting_down = False
+    app.state.active_writes = 0
 
     @app.middleware("http")
-    async def _ui_no_store(request: Request, call_next):
-        """`Cache-Control: no-store` para `/` y `/static/...` (nunca `/api`/`/media`)."""
-        response = await call_next(request)
+    async def _request_guard(request: Request, call_next):
         path = request.url.path
+        write = request.method not in ("GET", "HEAD", "OPTIONS") and not (
+            request.method == "POST" and path == "/api/shutdown"
+        )
+        if write:
+            # Mismo bucle que /api/shutdown, sin ceder el turno hasta contar la petición.
+            if app.state.shutting_down:
+                return JSONResponse(status_code=503, content={"error": "WaifuStudio se está cerrando"})
+            app.state.active_writes += 1
+        try:
+            response = await call_next(request)
+        finally:
+            if write:
+                app.state.active_writes -= 1
         if path == "/" or path.startswith("/static/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -238,8 +252,19 @@ def main() -> int:
 
     port_text = os.environ.get("WAIFU_APP_PORT", "").strip()
     port = int(port_text) if port_text else APP_PORT
-    uvicorn.run(app_factory(llm=llm_factory()), host=APP_HOST, port=port, log_level="info")
-    return 0
+    app = app_factory(llm=llm_factory())
+    config = uvicorn.Config(app, host=APP_HOST, port=port, log_level="info", proxy_headers=False)
+    server = uvicorn.Server(config)
+    if sys.platform == "win32":
+        def shutdown_server() -> None:
+            server.should_exit = True
+
+        app.state.shutdown_server = shutdown_server
+    try:
+        server.run()
+    except KeyboardInterrupt:
+        pass
+    return 0 if server.started else uvicorn.config.STARTUP_FAILURE
 
 
 if __name__ == "__main__":
