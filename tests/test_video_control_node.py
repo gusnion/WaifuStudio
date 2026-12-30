@@ -38,6 +38,7 @@ class TestVideoControlNode(unittest.IsolatedAsyncioTestCase):
         self.app = web.Application()
         self.app.add_routes(routes)
         self.node = self.module.NODE_CLASS_MAPPINGS["WaifuVideoControl"]()
+        self.wan = self.module.NODE_CLASS_MAPPINGS["WaifuWanConditioning"]()
         self.out = {"img": object(), "block_index": 0, "transformer_options": {"total_blocks": 40}}
 
     def attach(self, token="abc"):
@@ -124,7 +125,7 @@ class TestVideoControlNode(unittest.IsolatedAsyncioTestCase):
         finally:
             await self.request("/resume")
 
-    def encode_wan(self, *results):
+    def encode_wan(self, *results, positive="positivo", negative="negativo", model=1):
         self.clip = SimpleNamespace(patcher=object())
         self.load_clip = Mock(return_value=(self.clip,))
         self.encode = Mock(side_effect=results)
@@ -136,9 +137,40 @@ class TestVideoControlNode(unittest.IsolatedAsyncioTestCase):
             ),
             "comfy.model_management": SimpleNamespace(unload_model_and_clones=self.unload),
         }
-        node = self.module.NODE_CLASS_MAPPINGS["WaifuWanConditioning"]()
-        with patch.dict(sys.modules, stubs), patch("gc.collect"):
-            return node.encode("umt5.safetensors", "positivo", "negativo")
+        with patch.dict(sys.modules, stubs), patch("gc.collect"), patch.object(
+            self.wan, "IS_CHANGED", return_value=("umt5.safetensors", 1024, model)
+        ):
+            return self.wan.encode("umt5.safetensors", positive, negative)
+
+    def test_wan_reuses_only_last_cpu_pair_for_same_texts_and_model(self):
+        tensor = Mock()
+        tensor.device.type = "cpu"
+        tensor.untyped_storage.return_value.nbytes.return_value = 4096
+        results = ([[tensor, {"pooled_output": None}]],), ([[tensor, {}]],)
+        first = self.encode_wan(*results)
+        self.assertEqual(self.encode_wan(), first)
+        self.load_clip.assert_not_called()
+        for changes in ({"positive": "otro"}, {}, {"negative": "otro"}, {}, {"model": 2}):
+            with self.subTest(changes=changes):
+                self.encode_wan(*results, **changes)
+                self.load_clip.assert_called_once()
+
+    def test_wan_does_not_keep_device_tensors_large_storage_or_embeddings(self):
+        cpu, other = Mock(), Mock()
+        cpu.device.type = "cpu"
+        cpu.untyped_storage.return_value.nbytes.return_value = 4096
+        for device, size, text in (
+            ("cuda", 4096, "texto"),
+            ("cpu", 32 * 1024 * 1024, "texto"),
+            ("cpu", 4096, "embedding:prueba"),
+        ):
+            with self.subTest(device=device, size=size, text=text):
+                other.device.type = device
+                other.untyped_storage.return_value.nbytes.return_value = size
+                results = ([[cpu, {"pooled_output": other}]],), ([[cpu, {}]],)
+                self.encode_wan(*results, positive=text)
+                self.encode_wan(*results, positive=text)
+                self.load_clip.assert_called_once()
 
     def test_wan_returns_original_conditioning_and_releases_only_encoder(self):
         positive = [[sentinel.positive, {"pooled_output": sentinel.pooled}]]

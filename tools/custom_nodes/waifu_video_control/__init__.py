@@ -106,6 +106,9 @@ class WaifuWanConditioning:
     FUNCTION = "encode"
     CATEGORY = "WAIFU"
 
+    def __init__(self):
+        self._last = None
+
     @classmethod
     def IS_CHANGED(cls, clip_name, positive, negative):
         import os
@@ -121,12 +124,29 @@ class WaifuWanConditioning:
         import nodes
         from comfy.model_management import unload_model_and_clones
 
+        key = (self.IS_CHANGED(clip_name, positive, negative), positive, negative)
+        if self._last is not None and self._last[0] == key:
+            return self._last[1]
+        self._last = None
+
         clip, = nodes.CLIPLoader().load_clip(clip_name, type="wan")
         try:
             encode = nodes.CLIPTextEncode().encode
             pos, = encode(clip, positive)
             throw_exception_if_processing_interrupted()
             neg, = encode(clip, negative)
+            # La caché de salidas puede vaciarse durante el muestreo. Conservar
+            # solo el último par en CPU durante la vida de este nodo.
+            tensors = [
+                t for group in (pos, neg) for cond, meta in group
+                for t in (cond, *meta.values()) if t is not None
+            ]
+            if (
+                "embedding:" not in positive.lower() and "embedding:" not in negative.lower()
+                and all(getattr(getattr(t, "device", None), "type", None) == "cpu" for t in tensors)
+                and sum(t.untyped_storage().nbytes() for t in tensors) <= 32 * 1024 * 1024
+            ):
+                self._last = (key, (pos, neg))
             return pos, neg
         finally:
             # Soltar solo este codificador antes de cargar los pesos de vídeo.
