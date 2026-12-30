@@ -16,9 +16,9 @@ from app.loras import DEFAULT_PATH, add_entry, delete_entry, families, get
 from app.loras import inspect_safetensors, list_loras, load_registry
 from app.loras import safetensors_header, save_registry, update_entry
 from app.loras import validate_selection
+from tests.lora_fixture import LORA_FIXTURE, LoraFixtureMixin
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "tests" / "fixtures" / "loras.json"
 LORAS_DIR = ROOT / "ComfyUI" / "models" / "loras"
 TEST_ASSETS_ENV = "WAIFU_TEST_ASSETS"
 REAL_IDS = [
@@ -61,19 +61,7 @@ def entry(**overrides) -> dict:
     return data
 
 
-class RealRegistryTests(unittest.TestCase):
-    def setUp(self):
-        patcher = mock.patch.object(loras_module, "DEFAULT_PATH", FIXTURE)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        user = mock.patch.object(
-            loras_module,
-            "user_registry_path",
-            lambda: ROOT / "tests" / "fixtures" / "sin-capa-usuario.json",
-        )
-        user.start()
-        self.addCleanup(user.stop)
-
+class RealRegistryTests(LoraFixtureMixin, unittest.TestCase):
     def require_disk(self, name: str) -> Path:
         """Ruta del LoRA en disco; skip si falta y el clon no trae assets (F3b).
 
@@ -90,8 +78,8 @@ class RealRegistryTests(unittest.TestCase):
         return path
 
     def test_fixture_es_el_registro_efectivo_de_estos_tests(self):
-        self.assertEqual(loras_module.DEFAULT_PATH, FIXTURE)
-        self.assertTrue(FIXTURE.is_file())
+        self.assertEqual(loras_module.DEFAULT_PATH, LORA_FIXTURE)
+        self.assertTrue(LORA_FIXTURE.is_file())
 
     def test_registro_del_repo_publico_esta_vacio(self):
         payload = json.loads(
@@ -305,7 +293,7 @@ class RealRegistryTests(unittest.TestCase):
         self.assertNotEqual(list_loras()[0]["file"], "mutado.safetensors")
 
 
-class ValidateSelectionTests(unittest.TestCase):
+class ValidateSelectionTests(LoraFixtureMixin, unittest.TestCase):
     def test_normaliza_con_file_y_peso_del_registro(self):
         normalized = validate_selection([{"id": MIKU_ID}])
         self.assertEqual(

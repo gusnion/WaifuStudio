@@ -22,6 +22,7 @@ from app.graphs import (
 )
 from app.registry import ModelEntry, ModelProfile
 from app.video import prepare_h3_graph
+from tests.lora_fixture import LoraFixtureMixin
 
 ROOT = Path(__file__).resolve().parents[1]
 GRAPH_PATH = ROOT / "workflows" / "anima_base.json"
@@ -305,7 +306,7 @@ class ToImg2ImgTests(unittest.TestCase):
         self.assertEqual(patched["10"]["inputs"]["denoise"], 0.4)
 
 
-class ApplyLorasTests(unittest.TestCase):
+class ApplyLorasTests(LoraFixtureMixin, unittest.TestCase):
     def test_un_lora_estructura_exacta_y_rewire(self):
         graph = real_graph()
 

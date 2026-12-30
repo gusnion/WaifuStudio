@@ -43,11 +43,18 @@ from app.server import create_app, run_generation
 from app.store import Store
 from app.tags import list_groups
 from app.vision import WD14_THRESHOLD, VisionUnavailable
+from tests.lora_fixture import LoraFixtureMixin
 
 PNG_BYTES = b"\x89PNG\r\n\x1a\n" + b"waifu-fake-png"
 MP4_BYTES = b"\x00\x00\x00\x18ftypmp42" + b"waifu-fake-mp4"
 MODEL_ID = "anima-2.9b-preview"
 REGISTRY_FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "models.json"
+
+
+def reference_png() -> bytes:
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 64), (120, 80, 40)).save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def make_config(root: Path) -> EngineConfig:
@@ -368,7 +375,7 @@ class ReadRoutesTests(ServerTestCase):
         self.assertEqual(data["items"][0]["kind"], "audio")
 
 
-class LorasRouteTests(ServerTestCase):
+class LorasRouteTests(LoraFixtureMixin, ServerTestCase):
     def test_loras_200_con_items_y_familias(self):
         response = self.make_client().get("/api/loras")
         self.assertEqual(response.status_code, 200)
@@ -997,8 +1004,10 @@ class PoseLibraryUiStaticTests(ServerTestCase):
     def test_dataset_de_poses_ya_no_esta_en_la_app(self):
         path = self._root() / "static" / "pose-skeletons.json"
         self.assertFalse(path.exists())
-        external = Path(r"E:\IA\ADDONS-DEV\pose-library-2.5.1\static\pose-skeletons.json")
-        self.assertTrue(external.exists(), "la copia de referencia debe existir fuera de WAIFU")
+        client = self.make_client()
+        for url in ("/static/pose-skeletons.json", "/api/poses", "/api/poses/status"):
+            with self.subTest(url=url):
+                self.assertEqual(client.get(url).status_code, 404)
 
 
 class LoraLibraryUiStaticTests(ServerTestCase):
@@ -2279,7 +2288,8 @@ class GenerateValidationTests(ServerTestCase):
 
     def test_encola_y_escribe_referencia(self):
         client = self.make_client()
-        raw = base64.b64encode(PNG_BYTES).decode("ascii")
+        reference = reference_png()
+        raw = base64.b64encode(reference).decode("ascii")
         response = client.post(
             "/api/generate", json=self.payload(ref_image_b64=raw, strength=0.5)
         )
@@ -2288,7 +2298,7 @@ class GenerateValidationTests(ServerTestCase):
         self.assertRegex(job_id, r"^[0-9a-f]{32}$")
         inputs = list((self.config.comfy_root / "input").glob("*.png"))
         self.assertEqual(len(inputs), 1)
-        self.assertEqual(inputs[0].read_bytes(), PNG_BYTES)
+        self.assertEqual(inputs[0].read_bytes(), reference)
         self.assertEqual(self.store.count(), 1)
         row = self.store.list()[0]
         self.assertEqual(row["params"]["strength"], 0.5)
@@ -2485,7 +2495,7 @@ class GenerateEngineParamsValidationTests(ServerTestCase):
         self.assertEqual(response.status_code, 200)
 
 
-class GenerateLorasTests(ServerTestCase):
+class GenerateLorasTests(LoraFixtureMixin, ServerTestCase):
     MIKU_FILE = "anima\\Miku_Nakano_Anima_v0.7.safetensors"
 
     def payload(self, **overrides) -> dict:
@@ -2859,7 +2869,7 @@ class CancelRouteTests(ServerTestCase):
         )
 
 
-class RunGenerationTests(ServerTestCase):
+class RunGenerationTests(LoraFixtureMixin, ServerTestCase):
     def make_job(self, **overrides) -> dict:
         gen_id = self.store.add(MODEL_ID, "1girl, smile", "", {"seed": 7})
         job = {
@@ -3281,7 +3291,8 @@ class ApiRefsTests(ServerTestCase):
         self.assertIn("error", response.json())
 
     def test_relee_la_referencia_guardada_por_generate(self):
-        raw = base64.b64encode(PNG_BYTES).decode("ascii")
+        reference = reference_png()
+        raw = base64.b64encode(reference).decode("ascii")
         client = self.make_client()
         response = client.post(
             "/api/generate",
@@ -3303,7 +3314,7 @@ class ApiRefsTests(ServerTestCase):
         self.assertTrue(name.endswith(".png"))
         served = client.get(f"/api/refs/{name}")
         self.assertEqual(served.status_code, 200)
-        self.assertEqual(served.content, PNG_BYTES)
+        self.assertEqual(served.content, reference)
 
 
 class GalleryCapTests(ServerTestCase):
@@ -6764,30 +6775,32 @@ class TopbarNavigationStaticTests(ServerTestCase):
             f"El orden de pestañas izquierdas debe ser {expected_left_tabs}, obtenido: {found_tabs}",
         )
 
-        # 3. Orden derecho exacto:
-        # TEMA, REFRESH, IDIOMA, SOCIAL, GUIA, ADDOMS
-        expected_right_ids = [
-            "btn-theme-toggle",
-            "btn-universal-reload",
-            "btn-language-selector",
-            "btn-social",
-            "tab-guide",
-            "tab-addons",
-        ]
+    def test_topbar_acciones_rapidas_y_grupos_del_menu(self):
+        html = self.make_client().get("/").text
         topbar_match = re.search(r'<header class="topbar">(.*?)</header>', html, re.DOTALL)
         self.assertIsNotNone(topbar_match, 'No se encontró <header class="topbar">')
-        topbar_html = topbar_match.group(1)
-
-        positions = []
-        for rid in expected_right_ids:
-            pos = topbar_html.find(f'id="{rid}"')
-            self.assertNotEqual(pos, -1, f"No se encontró id='{rid}' en header topbar")
-            positions.append(pos)
-
+        _, _, actions = topbar_match.group(1).partition('<div class="topbar-actions">')
+        quick, _, menu = actions.partition('id="topbar-more-menu"')
+        buttons = r'<button\b[^>]*\bid="([^"]+)"'
         self.assertEqual(
-            positions,
-            sorted(positions),
-            f"Los controles derechos no respetan el orden esperado {expected_right_ids}",
+            re.findall(buttons, quick),
+            ["btn-model-hub", "btn-cloud-gpu", "btn-cloud-quick-stop", "btn-topbar-more"],
+        )
+        self.assertRegex(quick, r'id="btn-cloud-quick-stop"[^>]*\bhidden\b')
+        self.assertRegex(quick, r'id="btn-topbar-more"[^>]*aria-expanded="false"')
+        self.assertRegex(menu, r'^[^>]*\bhidden\b[^>]*role="menu"')
+
+        tools, _, interface = menu.partition('<div class="topbar-menu-divider"></div>')
+        self.assertIn(">Herramientas y Comunidad<", tools)
+        self.assertIn(">Interfaz<", interface)
+        menu_items = buttons + r'[^>]*role="menuitem"'
+        self.assertEqual(
+            re.findall(menu_items, tools),
+            ["tab-addons", "btn-check-update", "tab-guide", "btn-replay-tour", "btn-social"],
+        )
+        self.assertEqual(
+            re.findall(menu_items, interface),
+            ["btn-universal-reload", "btn-theme-toggle", "btn-language-selector"],
         )
 
     def test_audio_tab_and_panel_specifications(self):

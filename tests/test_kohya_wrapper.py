@@ -13,6 +13,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from app.trainer import write_config
 
@@ -161,6 +162,12 @@ class ResolveWeightsTests(unittest.TestCase):
 
 
 class RunTests(unittest.TestCase):
+    def _checkout(self, tmp: Path) -> Path:
+        checkout = tmp / "sd-scripts"
+        checkout.mkdir()
+        (checkout / "anima_train_network.py").touch()
+        return checkout
+
     def _config_path(self, tmp: Path) -> Path:
         dataset_dir = tmp / "7"
         dataset_dir.mkdir()
@@ -170,8 +177,9 @@ class RunTests(unittest.TestCase):
     def test_dry_run_escribe_dataset_y_no_ejecuta(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = self._config_path(Path(tmp))
+            checkout = self._checkout(Path(tmp))
             buffer = io.StringIO()
-            with contextlib.redirect_stdout(buffer):
+            with patch.object(wrapper, "SD_SCRIPTS_DIR", checkout), contextlib.redirect_stdout(buffer):
                 code = wrapper.run(path, dry_run=True)
             dataset_toml = Path(tmp) / "train_dataset.toml"
             self.assertEqual(code, 0)
@@ -191,11 +199,13 @@ class RunTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             path = self._config_path(Path(tmp))
-            code = wrapper.run(path, runner=fake_runner)
+            checkout = self._checkout(Path(tmp))
+            with patch.object(wrapper, "SD_SCRIPTS_DIR", checkout):
+                code = wrapper.run(path, runner=fake_runner)
         self.assertEqual(code, 5)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0]["cwd"], str(wrapper.SD_SCRIPTS_DIR))
-        self.assertEqual(calls[0]["argv"][1], str(wrapper.SD_SCRIPTS_DIR / "anima_train_network.py"))
+        self.assertEqual(calls[0]["cwd"], str(checkout))
+        self.assertEqual(calls[0]["argv"][1], str(checkout / "anima_train_network.py"))
         self.assertIn("--network_module", calls[0]["argv"])
 
     def test_run_falla_claro_sin_checkout(self):
