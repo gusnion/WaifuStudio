@@ -15,6 +15,7 @@ import {
   downloadUrlFor,
 } from "../dom.js";
 import { api, postJson } from "../api.js";
+import { createGalleryReader } from "./gallery_refresh.js";
 import { openLightbox } from "../components/lightbox.js";
 import { switchTab } from "../navigation.js";
 import {
@@ -40,7 +41,9 @@ import {
 import { reuseGeneration } from "./image.js";
 
 let galleryModalItem = null;
-let galleryPollTimer = null;
+const readGalleryPage = createGalleryReader("panel-gallery", () =>
+  loadGalleryTab(state.galleryTab.page, { background: true })
+);
 
 function galleryKindLabel(kind) {
   if (kind === "image") {
@@ -189,15 +192,17 @@ function renderGalleryTab() {
   $("gallery-next").disabled = gallery.page >= gallery.total;
 }
 
-async function loadGalleryTab(page = 1) {
+async function loadGalleryTab(page = 1, { background = false } = {}) {
   const gallery = state.galleryTab;
   const wanted = Math.max(1, Math.trunc(Number(page)) || 1);
   const offset = (wanted - 1) * GALLERY_PAGE_SIZE;
   const kind = gallery.kind ? `&kind=${encodeURIComponent(gallery.kind)}` : "";
   const qParam = gallery.q ? `&q=${encodeURIComponent(gallery.q)}` : "";
-  const data = await api(
-    `/api/gallery?limit=${GALLERY_PAGE_SIZE}&offset=${offset}${kind}${qParam}`
+  const data = await readGalleryPage(
+    `/api/gallery?limit=${GALLERY_PAGE_SIZE}&offset=${offset}${kind}${qParam}`,
+    background
   );
+  if (!data) return;
   const items = data.items || [];
   const count = Number(data.count);
   const total = Number.isFinite(count) && count > 0 ? count : items.length;
@@ -207,22 +212,9 @@ async function loadGalleryTab(page = 1) {
   }
   gallery.page = wanted;
   gallery.items = items;
+  const scrollTop = $("gallery-grid").scrollTop;
   renderGalleryTab();
-
-  if (galleryPollTimer) {
-    clearTimeout(galleryPollTimer);
-    galleryPollTimer = null;
-  }
-  const hasPending = items.some(
-    (item) => item.status === "queued" || item.status === "running"
-  );
-  if (hasPending) {
-    galleryPollTimer = setTimeout(() => {
-      if (state.activeTab === "gallery") {
-        loadGalleryTab(state.galleryTab.page).catch(() => {});
-      }
-    }, 2000);
-  }
+  if (background) $("gallery-grid").scrollTop = scrollTop;
 }
 
 function createAudioPlayer(url, compact = false) {
@@ -611,9 +603,9 @@ function initGalleryTab() {
       openLightbox(target.getAttribute("src"), target.alt || "Galería");
     }
   });
-  window.addEventListener("waifu:queue-updated", () => {
-    if (state.activeTab === "gallery") {
-      loadGalleryTab(state.galleryTab.page).catch(() => {});
+  window.addEventListener("waifu:queue-updated", (event) => {
+    if (event.detail?.status && $("panel-gallery")?.classList.contains("active")) {
+      loadGalleryTab(state.galleryTab.page, { background: true }).catch(() => {});
     }
   });
 }

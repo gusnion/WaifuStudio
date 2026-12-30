@@ -24,8 +24,9 @@ import {
   setVideoProgress,
   getThumbsCapacity,
 } from "../dom.js";
-import { api, postJson, pollJob, cancelJob, enqueueJobs } from "../api.js";
+import { postJson, cancelJob, enqueueJobs } from "../api.js";
 import { t } from "../i18n.js";
+import { createGalleryReader } from "./gallery_refresh.js";
 import {
   defaultH3Seconds,
   selectedH3Profile,
@@ -198,16 +199,22 @@ function renderVideoViewer() {
   $("video-next-page").disabled = viewer.page >= viewer.total;
 }
 
-async function loadVideoViewer({ selectNewest = false } = {}) {
+const readVideoPage = createGalleryReader("panel-video", () =>
+  loadVideoViewer({ background: true })
+);
+
+async function loadVideoViewer({ selectNewest = false, background = false } = {}) {
   const viewer = state.videoViewer;
   const pageSize = getThumbsCapacity("video-thumbs");
   viewer.pageSize = pageSize;
   viewer.page = Math.max(1, viewer.page);
   const offset = (viewer.page - 1) * pageSize;
   try {
-    const data = await api(
-      `/api/gallery?kind=video&limit=${pageSize}&offset=${offset}`
+    const data = await readVideoPage(
+      `/api/gallery?kind=video&limit=${pageSize}&offset=${offset}`,
+      background
     );
+    if (!data) return;
     const raw = data.items || [];
     const count = Number(data.count);
     const total = Number.isFinite(count) && count > 0 ? count : raw.length;
@@ -823,7 +830,7 @@ async function generateWanVideo() {
     reloadVideoViewerFirstPage().catch(() => {});
     await enqueueJobs(data.job_id, {
       statusFn: setVideoJobStatus,
-      onDone: reloadVideoViewerFirstPage,
+      onDone: () => loadVideoViewer(),
       progressFn: setVideoProgress,
       manageCancel: true,
       cancelButtonId: "btn-video-cancel",
@@ -948,7 +955,7 @@ async function generateVideo() {
     reloadVideoViewerFirstPage().catch(() => {});
     await enqueueJobs(data.job_id, {
       statusFn: setVideoJobStatus,
-      onDone: reloadVideoViewerFirstPage,
+      onDone: () => loadVideoViewer(),
       progressFn: setVideoProgress,
       manageCancel: true,
       cancelButtonId: "btn-video-cancel",
