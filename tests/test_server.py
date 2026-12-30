@@ -2189,6 +2189,7 @@ class ManagerLlmTests(ServerTestCase):
                 self.assertFalse(server.return_value.should_exit)
                 if platform == "win32":
                     state.shutdown_server()
+                    self.assertEqual(config.return_value.timeout_graceful_shutdown, 8)
                     self.assertTrue(server.return_value.should_exit)
                 else:
                     self.assertIsNone(state.shutdown_server)

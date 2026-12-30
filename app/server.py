@@ -257,6 +257,9 @@ def main() -> int:
     server = uvicorn.Server(config)
     if sys.platform == "win32":
         def shutdown_server() -> None:
+            # La cola ya está vacía. Una lectura de vídeo abandonada no debe
+            # impedir indefinidamente el cierre del worker y del asistente.
+            config.timeout_graceful_shutdown = 8
             server.should_exit = True
 
         app.state.shutdown_server = shutdown_server
