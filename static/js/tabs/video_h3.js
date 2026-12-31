@@ -5,6 +5,7 @@
 
 import {
   state,
+  VIDEO_FPS,
   H3_FPS,
   H3_FRAME_BASE,
   H3_FRAME_STEP,
@@ -47,7 +48,8 @@ async function improveH3Prompt() {
     return;
   }
   const area = $("video-prompt");
-  const text = area.value.trim();
+  const original = area.value;
+  const text = original.trim();
   if (!text) {
     setH3PromptStatus("Escribe el prompt Wan para mejorarlo", true);
     area.focus();
@@ -66,12 +68,18 @@ async function improveH3Prompt() {
     const ratingEl = $("rating");
     const focusEl = $("video-prompt-focus");
     const strengthEl = $("video-h3-prompt-strength");
+    const mode = $("video-mode")?.value;
     const data = await postJson("/api/motion", {
       text,
       rating: (ratingEl && ratingEl.value) || "nsfw",
       focus: (focusEl && focusEl.value) || "movimiento",
       strength: (strengthEl && strengthEl.value) || "balanceado",
     });
+    if (area.value !== original || mode !== $("video-mode")?.value) {
+      button.textContent = translateText("Cancelado");
+      setH3PromptStatus(translateText("Cancelado"));
+      return;
+    }
     area.value = data.motion_positive || "";
     button.textContent = "Listo ✓";
     setH3PromptStatus("Generado ✓");
@@ -186,10 +194,10 @@ function updateH3Notes() {
   const seconds = Number($("video-h3-seconds") ? $("video-h3-seconds").value : 8);
   const secondsInfo = $("video-h3-seconds-info");
   if (secondsInfo) {
-    const isWan = true;
+    const isWan = $("video-engine")?.value === "wan";
     const frames = isWan ? wanFramesForSeconds(seconds) : h3FramesForSeconds(seconds);
     secondsInfo.textContent = Number.isFinite(seconds)
-      ? `≈ ${seconds} s → ${frames} frames (${isWan ? 16 : H3_FPS} fps)`
+      ? `≈ ${seconds} s → ${frames} frames (${isWan ? VIDEO_FPS : H3_FPS} fps)`
       : "";
   }
 
@@ -280,7 +288,7 @@ function onH3ProfileChange() {
 }
 
 function wanFramesForSeconds(seconds) {
-  const needed = Math.ceil(seconds * 16);
+  const needed = Math.ceil(seconds * VIDEO_FPS);
   return needed + ((4 - ((needed - 1) % 4)) % 4);
 }
 
