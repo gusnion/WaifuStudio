@@ -1,5 +1,6 @@
 // Model Hub UI estilo LM Studio: HuggingFace + Civitai + semaforo de hardware + descarga 1-clic (T30-05).
 
+import { translateText } from "../i18n-core.js";
 import { $, on } from "../dom.js";
 import { openCloudModal } from "./cloud_gpu.js";
 
@@ -243,7 +244,7 @@ function bindCardEvents(container) {
     btn.addEventListener("click", async () => {
       if (btn.disabled) return;
       const name = btn.dataset.name || "este modelo";
-      if (!window.confirm(`¿Borrar los archivos locales de ${name}?`)) return;
+      if (!window.confirm(translateText(`¿Borrar los archivos locales de ${name}?`))) return;
       btn.disabled = true;
       try {
         const packId = btn.dataset.packId;
