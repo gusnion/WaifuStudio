@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.2.6-hotfix — 2026-12-31
+
+Hotfix quirúrgico de operación y estabilidad sobre la rama pública `3.2` (sin características experimentales ni cambios de flujo).
+
+- `[FIX]` **Instalador limpio de Windows (`install.bat` + `install/install.ps1`)**: reemplazada la URL efímera diaria de FFmpeg BtbN (HTTP 404 al rotar builds) por release fija verificada con SHA-256 (`GyanD/codexffmpeg` `9.0.2`), corregido el fallo de coerción `List[string]` `+=` en PowerShell 5.1 ante avisos opcionales, escapados los paréntesis anidados en `install.bat` e incluido `install/` en `SAFE_CODE_DIRS` para actualizaciones `.ZIP`.
+- `[FIX]` **Fluidez del servidor durante generación de prompts (`app/routes/prompt.py`)**: convertidos los endpoints síncronos de `llama-server` de `async def` a `def` en el threadpool de FastAPI para que mejorar prompts o generar movimiento nunca bloquee el event loop ni las lecturas de `/api/jobs`.
+- `[FIX]` **Resiliencia de polling y protección anti-sobreescritura (`static/js/api.js`, `static/js/tabs/video_h3.js`, `app/engine.py`)**: distinción entre `TimeoutError` real y `AbortError` con tolerancia de hasta 3 timeouts de lectura consecutivos sin disparar falsos errores de motor, tope de 3 s al leer `/queue`, protección para que una respuesta tardía de `/api/motion` no sobrescriba ediciones manuales en `#video-prompt` y lectura real de motor/FPS.
+- `[FIX]` **Cierre garantizado de `llama-server.exe` en Windows (`app/windows_job.py`, `app/llm_server.py`, `scripts/stop_engine.ps1`)**: vinculación del subproceso gestionado a un Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`), limpieza garantizada en `finally` durante `stop()` y validación estricta de arrays/puerto en `stop_engine.ps1` para liberar siempre el puerto `8290` y la memoria al cerrar o ante fallos.
+- `[FIX]` **Refresco de etiquetas dinámicas e i18n (`static/js/i18n.js`)**: actualización de textos fuente cacheados cuando los controles modifican dinámicamente nodos de texto o atributos `data-tip`, más traducción de diálogos `confirm()` pendientes.
+
 ## 3.2.5 — 2026-12-19
 
 Versión de cierre de estabilización y seguridad de la rama pública `3.2` (auditoría QA + chaos testing).
