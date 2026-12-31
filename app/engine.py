@@ -172,14 +172,17 @@ class ComfyEngine:
 
     def queue_state(self, prompt_id: str) -> str:
         """'running' | 'pending' | 'absent': posicion del prompt en /queue."""
-        status, raw = self._transport("GET", "/queue", None, None, self.timeout_s)
+        status, raw = self._transport("GET", "/queue", None, None, min(self.timeout_s, 3.0))
         if not (200 <= status < 300):
             raise EngineError(f"queue {status}: {raw[:300]!r}")
         data = self._json(raw)
         if not isinstance(data, dict):
             raise EngineError(f"queue sin objeto JSON: {raw[:120]!r}")
         for key, label in (("queue_running", "running"), ("queue_pending", "pending")):
-            for item in data.get(key) or []:
+            items = data.get(key)
+            if not isinstance(items, list):
+                continue
+            for item in items:
                 if (
                     isinstance(item, (list, tuple))
                     and len(item) > 1

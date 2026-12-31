@@ -274,12 +274,21 @@ class UpdaterTests(unittest.TestCase):
             self.assertEqual(r413.status_code, 413)
         self.assertEqual(client.post("/api/update/apply", json=["not-a-dict"]).status_code, 400)
 
-        # BUG-22: pre-releases < final
+        # BUG-22: pre-releases < final + ruta de actualización v3.2.6-hotfix
         self.assertFalse(_is_newer("v3.2.0-beta1", "3.2.0"))
         self.assertFalse(_is_newer("v3.2.0-rc1", "3.2.0"))
         self.assertTrue(_is_newer("3.2.0", "v3.2.0-beta1"))
         self.assertTrue(_is_newer("v3.2.0-rc1", "v3.2.0-beta1"))
         self.assertTrue(_is_newer("v3.2.1-beta1", "3.2.0"))
+        self.assertFalse(_is_newer("v3.2.5-hotfix", "3.2.5"))
+        self.assertTrue(_is_newer("v3.2.6-hotfix", "3.2.5"))
+        self.assertTrue(_is_newer("v3.2.6", "3.2.6-hotfix"))
+        self.assertTrue(_is_newer("v3.3.0", "3.2.6-hotfix"))
+
+        install_zip = _make_zip({"WaifuStudio/install/install.ps1": b"# fixed ps1\n"})
+        inst_res = apply_local_zip(self.app_root, empty_data_dir, install_zip)
+        self.assertTrue(inst_res["ok"])
+        self.assertEqual((self.app_root / "install" / "install.ps1").read_bytes(), b"# fixed ps1\n")
 
 
 if __name__ == "__main__":

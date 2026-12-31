@@ -23,7 +23,7 @@ const IGNORE_SELECTOR = [
   "[contenteditable='true']",
 ].join(",");
 
-const ATTRIBUTE_NAMES = ["placeholder", "title", "aria-label", "alt", "data-help"];
+const ATTRIBUTE_NAMES = ["placeholder", "title", "aria-label", "alt", "data-help", "data-tip"];
 const ATTRIBUTE_IGNORE_SELECTOR = [
   "[data-i18n-ignore]",
   ".no-i18n",
@@ -96,16 +96,13 @@ function setTextNode(node, translated) {
 function translateNode(node, lang) {
   if (!shouldTranslateText(node)) return;
   const raw = node.nodeValue || "";
-  const source = node.__waifuI18nSource || raw;
-  if (lang !== "es") node.__waifuI18nSource = source;
-  if (lang === "es") {
-    setTextNode(node, source);
-    return;
-  }
+  const source = raw === node.__waifuI18nRendered ? node.__waifuI18nSource : raw;
+  node.__waifuI18nSource = source;
   const leading = source.match(/^\s*/)?.[0] || "";
   const trailing = source.match(/\s*$/)?.[0] || "";
-  const translated = translateText(source, lang);
-  setTextNode(node, leading + translated + trailing);
+  const translated = translateText(source.trim(), lang);
+  node.__waifuI18nRendered = leading + translated + trailing;
+  setTextNode(node, node.__waifuI18nRendered);
 }
 
 function translateAttributes(root, lang) {
@@ -117,9 +114,10 @@ function translateAttributes(root, lang) {
       if (!element.hasAttribute(name)) continue;
       const current = element.getAttribute(name) || "";
       if (!current.trim()) continue;
-      const source = store[name] || current;
-      store[name] = source;
-      const translated = lang === "es" ? source : translateAttribute(source, lang);
+      const prior = store[name];
+      const source = current === prior?.translated ? prior.source : current;
+      const translated = translateAttribute(source, lang);
+      store[name] = { source, translated };
       if (translated !== current) element.setAttribute(name, translated);
     }
   }
