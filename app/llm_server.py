@@ -192,6 +192,7 @@ class LlamaServerManager:
         self._spawn_fn = spawn_fn if spawn_fn is not None else _default_spawn
         self._lock = threading.RLock()
         self._proc: Any = None
+        self._windows_job = None
         self._managed = False
         self._log_handle: Any = None
 
@@ -282,19 +283,24 @@ class LlamaServerManager:
         """
         with self._lock:
             proc = self._proc
-            if proc is not None and proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=KILL_WAIT_S)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+            try:
+                if proc is not None and proc.poll() is None:
+                    proc.terminate()
                     try:
                         proc.wait(timeout=KILL_WAIT_S)
                     except subprocess.TimeoutExpired:
-                        pass
-            self._proc = None
-            self._managed = False
-            self._close_log()
+                        proc.kill()
+                        try:
+                            proc.wait(timeout=KILL_WAIT_S)
+                        except subprocess.TimeoutExpired:
+                            pass
+            finally:
+                self._proc = None
+                self._managed = False
+                self._close_log()
+                if self._windows_job is not None:
+                    self._windows_job.close()
+                    self._windows_job = None
 
     def status(self) -> dict:
         """Estado del LLM: `{mode, state, url, detail}` (sin arrancar nada).
@@ -399,10 +405,19 @@ class LlamaServerManager:
         )
         handle.flush()
         self._log_handle = handle
+        bind_to_app = sys.platform == "win32" and self._spawn_fn is _default_spawn
         try:
+            if bind_to_app:
+                from app.windows_job import KillOnCloseJob
+
+                self._windows_job = KillOnCloseJob()
             self._proc = self._spawn_fn(command, handle)
-        except Exception:
-            self._close_log()
+            if self._windows_job is not None:
+                self._windows_job.assign(int(self._proc._handle))
+        except BaseException as exc:
+            self.stop()
+            if bind_to_app and isinstance(exc, OSError):
+                raise EngineError(f"No se pudo iniciar el asistente local: {exc}") from exc
             raise
         self._managed = True
 

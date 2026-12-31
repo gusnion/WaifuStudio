@@ -30,7 +30,7 @@ GITHUB_LATEST_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest
 GITHUB_TAGS_URL = f"https://api.github.com/repos/{GITHUB_REPO}/tags"
 
 BACKUP_FILES = ("waifu.db", "cloud_config.json", "hub_config.json", "preprompts.json")
-SAFE_CODE_DIRS = frozenset({"app", "static", "templates", "registry", "workflows", "scripts", "cloud", "docs"})
+SAFE_CODE_DIRS = frozenset({"app", "static", "templates", "registry", "workflows", "scripts", "install", "cloud", "docs"})
 SAFE_ROOT_PATTERNS = ("*.sh", "*.bat", "requirements*.txt", "README*.md", "CHANGELOG.md")
 ALLOWED_ZIP_HOSTS = frozenset({"github.com", "api.github.com", "codeload.github.com"})
 
